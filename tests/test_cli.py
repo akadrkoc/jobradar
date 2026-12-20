@@ -145,3 +145,34 @@ def test_fetch_rejects_invalid_options() -> None:
     result = runner.invoke(app, ["fetch", "--since-hours", "0"])
 
     assert result.exit_code == 2
+
+
+def test_fetch_details_prints_normalized_job(
+    monkeypatch: pytest.MonkeyPatch, load_fixture
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/v1/feed":
+            return httpx.Response(200, json=load_fixture("nav_feed.json"))
+        if path == FEED_PAGE_2:
+            return httpx.Response(200, json=load_fixture("nav_feed_last.json"))
+        if path.endswith("aaaaaaaa-0000-4000-8000-000000000001"):
+            return httpx.Response(200, json=load_fixture("nav_job.json"))
+        return httpx.Response(404)
+
+    monkeypatch.setenv("NAV_TOKEN", "cli-test-token")
+    monkeypatch.setattr(
+        cli,
+        "make_nav_client",
+        lambda token: NavClient(token, transport=httpx.MockTransport(handler)),
+    )
+
+    result = runner.invoke(app, ["fetch", "--details"])
+
+    assert result.exit_code == 0, result.output
+    assert "Company:   Eksempel Teknologi AS" in result.output
+    assert "Deadline:  2027-01-15" in result.output
+    assert "Apply:     https://example.com/apply/123" in result.output
+    # The second active ad returns 404 in this test.
+    assert "Graduate Software Engineer 2027: no longer available" in result.output
+    assert "Ola Nordmann" not in result.output

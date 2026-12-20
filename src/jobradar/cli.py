@@ -11,10 +11,14 @@ import typer
 from jobradar import __version__
 from jobradar.config import ConfigError, get_required_env
 from jobradar.sources.nav import (
+    FeedSyncResult,
     NavApiError,
     NavClient,
+    NavFeedItem,
+    NavNormalizationError,
     fetch_public_token,
     latest_by_entry,
+    to_job_posting,
 )
 
 app = typer.Typer(
@@ -67,6 +71,13 @@ def fetch(
     show: Annotated[
         int, typer.Option(min=0, help="Number of active ads to list.")
     ] = 10,
+    details: Annotated[
+        bool,
+        typer.Option(
+            "--details",
+            help="Fetch full details for the listed ads (one request per ad).",
+        ),
+    ] = False,
     public_token: Annotated[
         bool,
         typer.Option(
@@ -84,13 +95,23 @@ def fetch(
         since = datetime.now(UTC) - timedelta(hours=since_hours)
         with make_nav_client(token) as nav:
             result = nav.sync(since=since, max_pages=max_pages)
+            ads = latest_by_entry(result.items)
+            active = [ad for ad in ads if ad.is_active]
+            _print_summary(result, ads, active)
+            for ad in active[:show]:
+                if details:
+                    _print_details(nav, ad)
+                else:
+                    location = ad.municipal.title() or "Unknown location"
+                    typer.echo(f"- {ad.title} | {ad.business_name} | {location}")
     except (ConfigError, NavApiError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
-    ads = latest_by_entry(result.items)
-    active = [ad for ad in ads if ad.is_active]
 
+def _print_summary(
+    result: FeedSyncResult, ads: list[NavFeedItem], active: list[NavFeedItem]
+) -> None:
     typer.echo(f"Pages fetched:  {result.pages_fetched}")
     typer.echo(f"Feed items:     {len(result.items)}")
     typer.echo(f"Unique ads:     {len(ads)}")
@@ -99,6 +120,23 @@ def fetch(
     if not result.reached_end:
         typer.echo("More changes are available (raise --max-pages to read them).")
 
-    for ad in active[:show]:
-        location = ad.municipal.title() or "Unknown location"
-        typer.echo(f"- {ad.title} | {ad.business_name} | {location}")
+
+def _print_details(nav: NavClient, ad: NavFeedItem) -> None:
+    """Fetch one ad, convert it to a JobPosting and print the main fields."""
+    try:
+        entry = nav.get_entry(ad.entry_id)
+        job = to_job_posting(entry) if entry else None
+    except NavNormalizationError as exc:
+        typer.echo(f"- {ad.title}: skipped ({exc})")
+        return
+    if job is None:
+        typer.echo(f"- {ad.title}: no longer available")
+        return
+
+    deadline = job.deadline.isoformat() if job.deadline else job.deadline_text
+    typer.echo(f"- {job.title}")
+    typer.echo(f"    Company:   {job.company or '-'}")
+    typer.echo(f"    Location:  {job.location or '-'}")
+    typer.echo(f"    Type:      {job.employment_type or '-'}")
+    typer.echo(f"    Deadline:  {deadline or '-'}")
+    typer.echo(f"    Apply:     {job.application_url or job.url}")

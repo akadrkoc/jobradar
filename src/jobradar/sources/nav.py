@@ -16,8 +16,9 @@ end of the feed. Behaviour verified against the live API (December 2026):
 - Inactive ads are masked (title ``"..."``) and their feed entry has no
   ``ad_content``.
 
-This module only speaks the NAV API's language. Converting NAV data into the
-application's own ``JobPosting`` model happens in a later phase.
+The HTTP client and parsers below speak the NAV API's language. Only
+:func:`to_job_posting` converts NAV data into the application's own
+``JobPosting`` model, so NAV field names never leak into the rest of the code.
 """
 
 import logging
@@ -25,12 +26,14 @@ import re
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from email.utils import format_datetime
 from types import TracebackType
 from typing import Any, Self
+from zoneinfo import ZoneInfo
 
 import httpx
+from pydantic import ValidationError
 from tenacity import (
     Retrying,
     before_sleep_log,
@@ -41,12 +44,18 @@ from tenacity import (
 from tenacity.wait import wait_base
 
 from jobradar import __version__
+from jobradar.models import JobLocation, JobPosting, JobSource, JobStatus
+from jobradar.text import html_to_text
 
 BASE_URL = "https://pam-stilling-feed.nav.no"
 FEED_PATH = "/api/v1/feed"
 FEED_PAGE_PREFIX = "/api/v1/feed/"
 ENTRY_PATH = "/api/v1/feedentry/{entry_id}"
 PUBLIC_TOKEN_PATH = "/api/publicToken"
+AD_PAGE_URL = "https://arbeidsplassen.nav.no/stillinger/stilling/{entry_id}"
+
+# NAV is a Norwegian service: times without an offset are Norwegian local time.
+NORWAY_TZ = ZoneInfo("Europe/Oslo")
 
 DEFAULT_TIMEOUT = httpx.Timeout(30.0)
 DEFAULT_MAX_ATTEMPTS = 4
@@ -75,6 +84,14 @@ class NavAuthError(NavApiError):
 
 class NavResponseError(NavApiError):
     """The API answered, but the response is not what we expect."""
+
+
+class NavNormalizationError(NavResponseError):
+    """One ad cannot be converted into a JobPosting.
+
+    Unlike a broken feed page, this only affects a single ad, so callers can
+    log it and continue with the next one.
+    """
 
 
 class _RetryableStatusError(NavApiError):
@@ -540,3 +557,141 @@ def fetch_public_token(
     if match is None:
         raise NavResponseError("No token found in the public token response.")
     return match.group(0)
+
+
+# --------------------------------------------------------------------------
+# Normalization: NAV ad -> JobPosting
+# --------------------------------------------------------------------------
+
+
+def to_job_posting(entry: NavFeedEntry) -> JobPosting | None:
+    """Convert a NAV feed entry into the application's ``JobPosting`` model.
+
+    Missing or unreadable *optional* fields become ``None`` instead of failing
+    the whole ad. Only problems with required data raise an error.
+
+    Returns:
+        The posting, or ``None`` if the entry has no ad content (NAV removes
+        the content of inactive ads). Callers should then only update the
+        status of the ad they already know.
+
+    Raises:
+        NavNormalizationError: If required data, such as the title, is missing.
+    """
+    content = entry.ad_content
+    if content is None:
+        return None
+
+    employer = content.get("employer")
+    company = employer.get("name") if isinstance(employer, Mapping) else None
+    deadline, deadline_text = parse_deadline(content.get("applicationDue"))
+    raw_description = content.get("description")
+
+    try:
+        return JobPosting(
+            source=JobSource.NAV,
+            external_id=entry.entry_id,
+            title=_text_or_none(content.get("title")) or "",
+            company=_text_or_none(company),
+            locations=_parse_locations(content.get("workLocations")),
+            url=_ad_page_url(entry.entry_id, content.get("link")),
+            application_url=_web_url_or_none(content.get("applicationUrl")),
+            published_at=parse_optional_datetime(content.get("published")),
+            updated_at=entry.modified_at,
+            deadline=deadline,
+            deadline_text=deadline_text,
+            description=(
+                html_to_text(raw_description)
+                if isinstance(raw_description, str)
+                else ""
+            ),
+            employment_type=_text_or_none(content.get("engagementtype")),
+            status=JobStatus.ACTIVE if entry.is_active else JobStatus.INACTIVE,
+        )
+    except ValidationError as exc:
+        fields = ", ".join(str(err["loc"][0]) for err in exc.errors() if err["loc"])
+        raise NavNormalizationError(
+            f"NAV ad {entry.entry_id} is invalid (fields: {fields or 'unknown'})."
+        ) from exc
+
+
+def parse_optional_datetime(value: object) -> datetime | None:
+    """Parse an ISO 8601 datetime; return ``None`` if it is missing or invalid.
+
+    Values without an offset are interpreted as Norwegian local time, so the
+    result is always timezone-aware.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        logger.debug("Ignoring invalid datetime value %r", value)
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=NORWAY_TZ)
+    return parsed
+
+
+def parse_deadline(value: object) -> tuple[date | None, str | None]:
+    """Parse NAV's free-form ``applicationDue`` field.
+
+    Observed formats: ``"2026-12-29T00:00:00"``, ``"2026-12-29"``,
+    ``"29.12.2026"``, ``"Snarest"`` ("as soon as possible") and ``""``.
+
+    Returns:
+        ``(deadline, deadline_text)``. ``deadline`` is set when the value is a
+        recognisable date. ``deadline_text`` keeps text that is not a date,
+        such as ``"Snarest"``, so it can still be shown to the user.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None, None
+    text = value.strip()
+
+    for date_format in ("%d.%m.%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, date_format).date(), None
+        except ValueError:
+            pass
+
+    moment = parse_optional_datetime(text)
+    if moment is not None:
+        return moment.astimezone(NORWAY_TZ).date(), None
+
+    return None, text
+
+
+def _parse_locations(value: object) -> tuple[JobLocation, ...]:
+    if not isinstance(value, list):
+        return ()
+    locations: list[JobLocation] = []
+    for raw in value:
+        if not isinstance(raw, Mapping):
+            continue
+        location = JobLocation(
+            city=_text_or_none(raw.get("city")),
+            municipality=_text_or_none(raw.get("municipal")),
+            county=_text_or_none(raw.get("county")),
+            country=_text_or_none(raw.get("country")),
+        )
+        if location.name is not None and location not in locations:
+            locations.append(location)
+    return tuple(locations)
+
+
+def _ad_page_url(entry_id: str, link: object) -> str:
+    url = _web_url_or_none(link)
+    return url or AD_PAGE_URL.format(entry_id=entry_id)
+
+
+def _web_url_or_none(value: object) -> str | None:
+    text = _text_or_none(value)
+    if text is None or not text.lower().startswith(("http://", "https://")):
+        return None
+    return text
+
+
+def _text_or_none(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None

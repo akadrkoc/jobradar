@@ -55,3 +55,31 @@ All calls except `publicToken` need `Authorization: Bearer <token>`.
 - after reading the last page: that page's URL **and** its ETag
   (next run: `304` if nothing changed);
 - after hitting `max_pages`: the next unread page URL **without** an ETag.
+
+## Mapping to `JobPosting`
+
+`to_job_posting()` in `sources/nav.py` is the only place that knows both NAV
+field names and the domain model.
+
+| `JobPosting` field | NAV source | Notes |
+|--------------------|------------|-------|
+| `external_id` | entry `uuid` | |
+| `title` | `ad_content.title` | Required; the ad is skipped if missing. |
+| `company` | `ad_content.employer.name` | |
+| `locations` | `ad_content.workLocations[]` | `city`, `municipal`, `county`, `country`; 13% of ads have several. |
+| `url` | `ad_content.link` | Falls back to `https://arbeidsplassen.nav.no/stillinger/stilling/{uuid}`. |
+| `application_url` | `ad_content.applicationUrl` | Empty in about half of all ads; only http(s) URLs are kept. |
+| `published_at` | `ad_content.published` | |
+| `updated_at` | entry `sistEndret` | |
+| `deadline` / `deadline_text` | `ad_content.applicationDue` | See below. |
+| `description` | `ad_content.description` | HTML converted to plain text. |
+| `employment_type` | `ad_content.engagementtype` | E.g. `Fast`, `Vikariat`, `Engasjement`, `Sesong`. |
+| `status` | entry `status` | Unknown values are treated as inactive. |
+
+`applicationDue` formats seen in a sample of 45 live ads:
+`Snarest` (42%), `2026-12-29T00:00:00`, `2026-12-29`, `29.12.2026` and `""`.
+Dates become `deadline`; other text (e.g. `Snarest`) is kept in
+`deadline_text` so it can still be shown.
+
+There is no remote-work field in the NAV ad; remote jobs must be detected
+from the text.
