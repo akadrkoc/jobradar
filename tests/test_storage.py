@@ -256,6 +256,65 @@ def test_reactivated_job_is_an_update(db: Storage) -> None:
 
 
 # --------------------------------------------------------------------------
+# Cleaning up old inactive jobs
+# --------------------------------------------------------------------------
+
+
+def _notification_count(db: Storage) -> int:
+    return db._conn.execute("SELECT COUNT(*) FROM notifications").fetchone()[0]
+
+
+def test_delete_removes_only_old_inactive_jobs(db: Storage) -> None:
+    db.upsert_job(make_job("old-inactive"), seen_at=T0)
+    db.mark_inactive("nav", "old-inactive", seen_at=T0)
+    db.upsert_job(make_job("new-inactive"), seen_at=T0)
+    db.mark_inactive("nav", "new-inactive", seen_at=T2)
+    db.upsert_job(make_job("old-active"), seen_at=T0)
+
+    deleted = db.delete_inactive_older_than(T1)
+
+    assert deleted == 1
+    assert db.get_job("nav", "old-inactive") is None
+    assert db.get_job("nav", "new-inactive") is not None
+    assert db.get_job("nav", "old-active") is not None  # active: never deleted
+
+
+def test_delete_keeps_job_last_seen_exactly_at_cutoff(db: Storage) -> None:
+    db.upsert_job(make_job(), seen_at=T0)
+    db.mark_inactive("nav", "job-1", seen_at=T1)
+
+    assert db.delete_inactive_older_than(T1) == 0
+
+
+def test_delete_also_removes_notifications(db: Storage) -> None:
+    db.upsert_job(make_job("gone"), seen_at=T0)
+    db.upsert_job(make_job("kept"), seen_at=T0)
+    db.record_notifications(db.pending_notifications(), sent_at=T0)
+    db.mark_inactive("nav", "gone", seen_at=T0)
+
+    db.delete_inactive_older_than(T1)
+
+    assert _notification_count(db) == 1
+
+
+def test_delete_returns_zero_when_nothing_matches(db: Storage) -> None:
+    assert db.delete_inactive_older_than(T2) == 0
+
+
+def test_delete_rejects_naive_cutoff(db: Storage) -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        db.delete_inactive_older_than(datetime(2026, 12, 20))
+
+
+def test_deleted_job_seen_again_is_new(db: Storage) -> None:
+    db.upsert_job(make_job(), seen_at=T0)
+    db.mark_inactive("nav", "job-1", seen_at=T0)
+    db.delete_inactive_older_than(T1)
+
+    assert db.upsert_job(make_job(), seen_at=T2) is UpsertResult.NEW
+
+
+# --------------------------------------------------------------------------
 # Notifications
 # --------------------------------------------------------------------------
 
