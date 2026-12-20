@@ -265,6 +265,15 @@ def test_latest_by_entry_ignores_older_item_arriving_later() -> None:
     assert latest_by_entry(items)[0].status == "INACTIVE"
 
 
+def test_latest_by_entry_prefers_later_item_on_equal_timestamps() -> None:
+    # The feed is append-only, so of two items with the same timestamp the one
+    # that comes later in the feed is the newer event. With '>' instead of
+    # '>=' the first (stale) item would win and this test would fail.
+    items = [_item("a", "ACTIVE", 7), _item("a", "INACTIVE", 7)]
+
+    assert latest_by_entry(items)[0].status == "INACTIVE"
+
+
 def test_latest_by_entry_handles_empty_input() -> None:
     assert latest_by_entry([]) == []
 
