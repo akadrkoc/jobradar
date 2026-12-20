@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets and personal configuration (never commit these)
+.env
+.env.*
+!.env.example
+config/profile.local.yaml
+
+# Runtime data (SQLite databases, logs)
+data/*
+!data/.gitkeep
+*.db
+*.sqlite3
+*.log
+
+# OS / editor files
+.DS_Store
+.idea/
+.vscode/

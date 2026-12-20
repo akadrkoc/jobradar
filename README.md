@@ -1,0 +1,58 @@
+# JobRadar
+
+JobRadar is a command-line tool that collects junior and graduate software
+developer job postings in Norway from **official job APIs**, filters and
+scores them against configurable preferences, and sends a daily email digest.
+
+> Status: early development (Phase 1 of 11: project setup).
+
+## Planned features
+
+- Fetch postings from NAV Arbeidsplassen (`pam-stilling-feed`), later
+  Jobbnorge and SmartRecruiters
+- Normalize postings into one common data model
+- Detect duplicate, updated and inactive postings
+- Filter by keywords and location, then score relevant jobs
+- Store results in SQLite
+- Send a daily HTML email digest via SMTP
+- Run automatically every day with GitHub Actions
+
+JobRadar only uses official APIs. It does not scrape LinkedIn, FINN.no or any
+other website.
+
+## Requirements
+
+- Python 3.12
+- [uv](https://docs.astral.sh/uv/)
+
+## Getting started
+
+```bash
+git clone <your-repo-url> jobradar
+cd jobradar
+uv sync
+uv run jobradar --help
+uv run jobradar --version
+```
+
+## Development
+
+```bash
+uv run pytest            # run the test suite
+uv run ruff check .      # lint
+uv run ruff format .     # format the code
+```
+
+Copy `.env.example` to `.env` for local credentials. The `.env` file and
+`config/profile.local.yaml` are Git-ignored and must never be committed.
+
+## Project structure
+
+```text
+src/jobradar/       application package
+  cli.py            Typer command-line interface
+tests/              pytest test suite (offline only)
+config/             YAML configuration (added in later phases)
+data/               local runtime data such as the SQLite database (ignored)
+docs/               architecture notes
+```
