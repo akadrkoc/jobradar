@@ -57,6 +57,24 @@ AD_PAGE_URL = "https://arbeidsplassen.nav.no/stillinger/stilling/{entry_id}"
 # NAV is a Norwegian service: times without an offset are Norwegian local time.
 NORWAY_TZ = ZoneInfo("Europe/Oslo")
 
+# Norwegian month names (bokmål) and common abbreviations. A fixed table is
+# used instead of strptime("%B") because that depends on the system locale.
+NORWEGIAN_MONTHS = {
+    "januar": 1, "jan": 1,
+    "februar": 2, "feb": 2,
+    "mars": 3, "mar": 3,
+    "april": 4, "apr": 4,
+    "mai": 5,
+    "juni": 6, "jun": 6,
+    "juli": 7, "jul": 7,
+    "august": 8, "aug": 8,
+    "september": 9, "sep": 9, "sept": 9,
+    "oktober": 10, "okt": 10,
+    "november": 11, "nov": 11,
+    "desember": 12, "des": 12,
+}  # fmt: skip
+_NORWEGIAN_DATE = re.compile(r"(\d{1,2})\.?\s+([a-zæøå]+)\.?\s+(\d{4})")
+
 DEFAULT_TIMEOUT = httpx.Timeout(30.0)
 DEFAULT_MAX_ATTEMPTS = 4
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
@@ -638,6 +656,7 @@ def parse_deadline(value: object) -> tuple[date | None, str | None]:
 
     Observed formats: ``"2026-12-29T00:00:00"``, ``"2026-12-29"``,
     ``"29.12.2026"``, ``"Snarest"`` ("as soon as possible") and ``""``.
+    Written Norwegian dates such as ``"15. januar 2027"`` are accepted too.
 
     Returns:
         ``(deadline, deadline_text)``. ``deadline`` is set when the value is a
@@ -658,7 +677,26 @@ def parse_deadline(value: object) -> tuple[date | None, str | None]:
     if moment is not None:
         return moment.astimezone(NORWAY_TZ).date(), None
 
+    written = _parse_norwegian_date(text)
+    if written is not None:
+        return written, None
+
     return None, text
+
+
+def _parse_norwegian_date(text: str) -> date | None:
+    """Parse ``"15. januar 2027"`` / ``"15 jan. 2027"``; ``None`` if invalid."""
+    match = _NORWEGIAN_DATE.fullmatch(text.casefold())
+    if match is None:
+        return None
+    day, month_name, year = match.groups()
+    month = NORWEGIAN_MONTHS.get(month_name)
+    if month is None:
+        return None
+    try:
+        return date(int(year), month, int(day))
+    except ValueError:  # e.g. 31 February
+        return None
 
 
 def _parse_locations(value: object) -> tuple[JobLocation, ...]:
