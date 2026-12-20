@@ -42,8 +42,10 @@ The owner builds it to **learn professional software engineering**.
     in an interview.
 11. **Never claim tests passed without running them.**
 12. Keep `README.md` updated as features land.
-13. **Git is manual.** Never run `git add`, `git commit` or `git push`. Write
-    the code, then give the owner the commands and a commit message to run.
+13. **Git is manual.** Never run `git add`, `git commit`, `git push` or
+    branch commands. Write the code, then give the owner the commands to run.
+14. **One branch per phase** (e.g. `feature/phase-4-storage`), merged into
+    `main` after review. Exercises from earlier phases get their own branch.
 
 ## Roadmap
 
@@ -52,7 +54,7 @@ The owner builds it to **learn professional software engineering**.
 | 1 | Project setup and development environment | done |
 | 2 | NAV API client and authentication | done |
 | 3 | `JobPosting` model and normalization | done |
-| 4 | SQLite storage and deduplication | |
+| 4 | SQLite storage and deduplication | done |
 | 5 | YAML configuration and filtering | |
 | 6 | Scoring interface and tests (owner implements) | |
 | 7 | Email notifications | |

@@ -4,7 +4,7 @@ JobRadar is a command-line tool that collects junior and graduate software
 developer job postings in Norway from **official job APIs**, filters and
 scores them against configurable preferences, and sends a daily email digest.
 
-> Status: early development (Phase 3 of 11: job posting model).
+> Status: early development (Phase 4 of 11: SQLite storage).
 
 ## Planned features
 
@@ -51,7 +51,9 @@ uv run jobradar fetch --public-token --since-hours 2
 uv run jobradar fetch --public-token --since-hours 2 --show 5 --details
 ```
 
-See [docs/nav-api.md](docs/nav-api.md) for how the NAV feed behaves.
+See [docs/nav-api.md](docs/nav-api.md) for how the NAV feed behaves and
+[docs/architecture.md](docs/architecture.md) for the data flow and database
+design.
 
 ## Development
 
@@ -71,6 +73,7 @@ src/jobradar/       application package
   cli.py            Typer command-line interface
   config.py         environment-based configuration
   models.py         JobPosting domain model (Pydantic)
+  storage.py        SQLite storage, deduplication, notification history
   text.py           HTML-to-text helper
   sources/nav.py    NAV pam-stilling-feed client and normalizer
 tests/              pytest test suite (offline only)
