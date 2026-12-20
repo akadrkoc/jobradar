@@ -339,6 +339,24 @@ class Storage:
             )
         return cursor.rowcount > 0
 
+    def delete_inactive_older_than(self, cutoff: datetime) -> int:
+        """Delete inactive jobs last seen before ``cutoff``.
+
+        Keeps the database small and avoids holding data about closed ads
+        longer than needed. Their notification rows are removed too, by the
+        ``ON DELETE CASCADE`` foreign key (``PRAGMA foreign_keys`` is on).
+        Active jobs are never deleted, however old.
+
+        Returns:
+            The number of deleted jobs.
+        """
+        with self.transaction():
+            cursor = self._conn.execute(
+                "DELETE FROM jobs WHERE status = ? AND last_seen_at < ?",
+                (JobStatus.INACTIVE.value, _to_db_time(cutoff)),
+            )
+        return cursor.rowcount
+
     def get_job(self, source: str, external_id: str) -> StoredJob | None:
         """Return one stored job, or ``None`` if it is unknown."""
         row = self._conn.execute(

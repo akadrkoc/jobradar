@@ -1,0 +1,28 @@
+# Personal profile for JobRadar.
+#
+#   cp config/profile.example.yaml config/profile.local.yaml
+#
+# profile.local.yaml is Git-ignored, so your personal settings never end up
+# in the repository. Every key is optional.
+
+profile:
+  # Year and month you finish (or finished) your degree.
+  graduation: 2027-06
+  # One of: none, vocational, bachelor, master, phd
+  degree: bachelor
+  # CEFR level: A1, A2, B1, B2, C1, C2 or native
+  norwegian_level: B2
+  # Technologies you know or want to work with (used for scoring later).
+  technologies: [java, spring boot, python, react, typescript, sql, docker]
+
+filters:
+  # Replaces `preferred` in config/locations.yaml when set.
+  locations: [Oslo, Bærum, Fornebu, Lysaker, Sandvika, Asker]
+  accept_remote: true
+  max_required_years: 2
+  # true: drop software jobs that never mention junior/graduate/trainee...
+  require_junior_signal: false
+  # Added to the lists in config/keywords.yaml.
+  extra_junior_keywords: []
+  extra_software_keywords: []
+  extra_senior_keywords: []

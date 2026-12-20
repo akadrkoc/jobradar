@@ -1,0 +1,39 @@
+# Where jobs may be located. A job matches when the city or municipality of
+# one of its work locations is in `preferred` (case-insensitive).
+#
+# Override the list in config/profile.local.yaml for your own area.
+preferred:
+  - Oslo
+  - Bærum
+  - Fornebu
+  - Lysaker
+  - Sandvika
+  - Lillestrøm
+  - Lørenskog
+  - Asker
+  - Ski
+
+# Other spellings of the same place, mapped to the name used above.
+# Some APIs send names without Norwegian letters ("Baerum").
+aliases:
+  baerum: bærum
+  lillestrom: lillestrøm
+  lorenskog: lørenskog
+  christiania: oslo
+
+remote:
+  # Accept fully remote jobs in Norway wherever they are registered.
+  accept: true
+  # NAV has no remote field, so remote jobs are found in the text.
+  # Generic words such as "hjemmekontor" are left out on purpose: they
+  # usually describe a home-office day, not a fully remote job.
+  patterns:
+    - fully remote
+    - 100% remote
+    - 100 % remote
+    - fullt remote
+    - full remote
+    - remote i norge
+    - remote in norway
+    - remote norway
+    - fjernarbeid
