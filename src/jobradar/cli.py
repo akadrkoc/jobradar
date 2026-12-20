@@ -5,11 +5,13 @@ Commands are added gradually as the underlying features are implemented.
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 import typer
 
 from jobradar import __version__
-from jobradar.config import ConfigError, get_required_env
+from jobradar.config import ConfigError, get_required_env, load_config
+from jobradar.filters import JobFilter
 from jobradar.sources.nav import (
     FeedSyncResult,
     NavApiError,
@@ -20,6 +22,8 @@ from jobradar.sources.nav import (
     latest_by_entry,
     to_job_posting,
 )
+
+OSLO_TZ = ZoneInfo("Europe/Oslo")
 
 app = typer.Typer(
     name="jobradar",
@@ -93,14 +97,15 @@ def fetch(
     try:
         token = fetch_public_token() if public_token else get_required_env("NAV_TOKEN")
         since = datetime.now(UTC) - timedelta(hours=since_hours)
+        job_filter = JobFilter(load_config().filters) if details else None
         with make_nav_client(token) as nav:
             result = nav.sync(since=since, max_pages=max_pages)
             ads = latest_by_entry(result.items)
             active = [ad for ad in ads if ad.is_active]
             _print_summary(result, ads, active)
             for ad in active[:show]:
-                if details:
-                    _print_details(nav, ad)
+                if job_filter is not None:
+                    _print_details(nav, ad, job_filter)
                 else:
                     location = ad.municipal.title() or "Unknown location"
                     typer.echo(f"- {ad.title} | {ad.business_name} | {location}")
@@ -121,8 +126,8 @@ def _print_summary(
         typer.echo("More changes are available (raise --max-pages to read them).")
 
 
-def _print_details(nav: NavClient, ad: NavFeedItem) -> None:
-    """Fetch one ad, convert it to a JobPosting and print the main fields."""
+def _print_details(nav: NavClient, ad: NavFeedItem, job_filter: JobFilter) -> None:
+    """Fetch one ad, convert it to a JobPosting, filter it and print a summary."""
     try:
         entry = nav.get_entry(ad.entry_id)
         job = to_job_posting(entry) if entry else None
@@ -140,3 +145,10 @@ def _print_details(nav: NavClient, ad: NavFeedItem) -> None:
     typer.echo(f"    Type:      {job.employment_type or '-'}")
     typer.echo(f"    Deadline:  {deadline or '-'}")
     typer.echo(f"    Apply:     {job.application_url or job.url}")
+
+    result = job_filter.evaluate(job, today=datetime.now(OSLO_TZ).date())
+    typer.echo(f"    Decision:  {result.decision.upper()} - {' '.join(result.reasons)}")
+    if result.matched_keywords:
+        typer.echo(f"    Keywords:  {', '.join(result.matched_keywords)}")
+    for note in result.notes:
+        typer.echo(f"    Note:      {note.label} ({note.requirement})")

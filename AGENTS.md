@@ -55,7 +55,7 @@ The owner builds it to **learn professional software engineering**.
 | 2 | NAV API client and authentication | done |
 | 3 | `JobPosting` model and normalization | done |
 | 4 | SQLite storage and deduplication | done |
-| 5 | YAML configuration and filtering | |
+| 5 | YAML configuration and filtering | done |
 | 6 | Scoring interface and tests (owner implements) | |
 | 7 | Email notifications | |
 | 8 | Complete pipeline and CLI | |
@@ -82,6 +82,10 @@ Ruff, Docker, GitHub Actions.
 - Avoid storing unnecessary personal contact information.
 
 See `docs/nav-api.md` for live-verified NAV API behaviour.
+
+Product decision: **no frontend**. The repository must be usable by anyone
+who clones it: keep every personal preference in YAML (`profile.local.yaml`)
+or environment variables, with working defaults.
 
 ## Security
 

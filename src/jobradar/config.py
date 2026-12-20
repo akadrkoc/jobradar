@@ -1,15 +1,33 @@
 """Application configuration.
 
-For now this module only reads secrets from environment variables.
-YAML-based preferences are added in a later phase.
+Secrets (tokens, passwords) come from environment variables.
+Preferences come from YAML files in the ``config/`` directory:
+
+- ``keywords.yaml`` and ``locations.yaml``: shared defaults, committed.
+- ``profile.local.yaml``: personal settings, Git-ignored. If it does not
+  exist, ``profile.example.yaml`` is used so a fresh clone works at once.
 """
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+CONFIG_DIR_ENV = "JOBRADAR_CONFIG_DIR"
+PROFILE_ENV = "JOBRADAR_PROFILE"
+DEFAULT_CONFIG_DIR = Path("config")
 
 
 class ConfigError(Exception):
     """Raised when required configuration is missing or invalid."""
+
+
+# --------------------------------------------------------------------------
+# Environment variables
+# --------------------------------------------------------------------------
 
 
 def get_required_env(name: str, environ: Mapping[str, str] | None = None) -> str:
@@ -31,3 +49,219 @@ def get_required_env(name: str, environ: Mapping[str, str] | None = None) -> str
             f"Environment variable {name} is not set. See .env.example for help."
         )
     return value
+
+
+# --------------------------------------------------------------------------
+# Models
+# --------------------------------------------------------------------------
+
+Keyword = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1)
+]
+Action = Literal["flag", "review", "reject"]
+
+
+class _Strict(BaseModel):
+    # extra="forbid" turns a typo such as "max_requried_years" into an error
+    # instead of a silently ignored setting.
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class EligibilityRule(_Strict):
+    """A requirement that may make a job unsuitable, e.g. security clearance."""
+
+    id: str
+    label: str
+    patterns: tuple[Keyword, ...] = Field(min_length=1)
+    when_required: Action = "review"
+    when_unclear: Action = "review"
+    when_preferred: Action = "flag"
+
+
+class FilterConfig(_Strict):
+    """Everything the job filter needs, after merging all YAML files."""
+
+    junior_keywords: tuple[Keyword, ...]
+    software_keywords: tuple[Keyword, ...] = Field(min_length=1)
+    senior_keywords: tuple[Keyword, ...] = ()
+    software_description_min_matches: int = Field(default=2, ge=1)
+    max_required_years: int = Field(default=2, ge=0)
+    require_junior_signal: bool = False
+    preferred_locations: tuple[Keyword, ...] = ()
+    # Other spellings of a place, e.g. {"baerum": "bærum"}. Keys and values
+    # are lower-case.
+    location_aliases: dict[Keyword, Keyword] = {}
+    accept_remote: bool = True
+    remote_patterns: tuple[Keyword, ...] = ()
+    mandatory_markers: tuple[Keyword, ...] = ()
+    preferred_markers: tuple[Keyword, ...] = ()
+    eligibility_rules: tuple[EligibilityRule, ...] = ()
+
+
+class Profile(_Strict):
+    """Personal facts about the job seeker (used for scoring in Phase 6)."""
+
+    graduation: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    degree: Literal["none", "vocational", "bachelor", "master", "phd"] | None = None
+    norwegian_level: Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"] | None = None
+    technologies: tuple[Keyword, ...] = ()
+
+
+class AppConfig(_Strict):
+    """The complete, validated configuration."""
+
+    filters: FilterConfig
+    profile: Profile
+    profile_path: Path
+
+
+# ---- raw file shapes ------------------------------------------------------
+
+
+class _Experience(_Strict):
+    max_required_years: int = Field(default=2, ge=0)
+    require_junior_signal: bool = False
+
+
+class _Markers(_Strict):
+    mandatory: tuple[Keyword, ...] = ()
+    preferred: tuple[Keyword, ...] = ()
+
+
+class _KeywordsFile(_Strict):
+    junior: tuple[Keyword, ...]
+    software: tuple[Keyword, ...] = Field(min_length=1)
+    senior: tuple[Keyword, ...] = ()
+    software_description_min_matches: int = Field(default=2, ge=1)
+    experience: _Experience = _Experience()
+    requirement_markers: _Markers = _Markers()
+    eligibility: tuple[EligibilityRule, ...] = ()
+
+
+class _Remote(_Strict):
+    accept: bool = True
+    patterns: tuple[Keyword, ...] = ()
+
+
+class _LocationsFile(_Strict):
+    preferred: tuple[Keyword, ...] = ()
+    aliases: dict[Keyword, Keyword] = {}
+    remote: _Remote = _Remote()
+
+
+class _ProfileFilters(_Strict):
+    locations: tuple[Keyword, ...] | None = None
+    accept_remote: bool | None = None
+    max_required_years: int | None = Field(default=None, ge=0)
+    require_junior_signal: bool | None = None
+    extra_junior_keywords: tuple[Keyword, ...] = ()
+    extra_software_keywords: tuple[Keyword, ...] = ()
+    extra_senior_keywords: tuple[Keyword, ...] = ()
+
+
+class _ProfileFile(_Strict):
+    profile: Profile = Profile()
+    filters: _ProfileFilters = _ProfileFilters()
+
+
+# --------------------------------------------------------------------------
+# Loading
+# --------------------------------------------------------------------------
+
+
+def resolve_config_dir(environ: Mapping[str, str] | None = None) -> Path:
+    """``$JOBRADAR_CONFIG_DIR`` if set, otherwise ``./config``."""
+    env = os.environ if environ is None else environ
+    value = env.get(CONFIG_DIR_ENV, "").strip()
+    return Path(value) if value else DEFAULT_CONFIG_DIR
+
+
+def resolve_profile_path(
+    config_dir: Path, environ: Mapping[str, str] | None = None
+) -> Path:
+    """Pick the profile file: ``$JOBRADAR_PROFILE``, the local profile, or
+    the example profile, in that order."""
+    env = os.environ if environ is None else environ
+    value = env.get(PROFILE_ENV, "").strip()
+    if value:
+        return Path(value)
+    local = config_dir / "profile.local.yaml"
+    return local if local.exists() else config_dir / "profile.example.yaml"
+
+
+def load_config(
+    config_dir: Path | None = None,
+    profile_path: Path | None = None,
+) -> AppConfig:
+    """Load, validate and merge all configuration files.
+
+    The profile can replace the location list and limits, and *add* keywords
+    to the shared lists.
+
+    Raises:
+        ConfigError: With the file name and the invalid fields, if a file is
+            missing, is not valid YAML or does not match the expected shape.
+    """
+    config_dir = config_dir or resolve_config_dir()
+    profile_path = profile_path or resolve_profile_path(config_dir)
+
+    keywords = _load_file(config_dir / "keywords.yaml", _KeywordsFile)
+    locations = _load_file(config_dir / "locations.yaml", _LocationsFile)
+    personal = _load_file(profile_path, _ProfileFile)
+    overrides = personal.filters
+
+    def _first_set[T](override: T | None, default: T) -> T:
+        return default if override is None else override
+
+    filters = FilterConfig(
+        junior_keywords=_unique(keywords.junior + overrides.extra_junior_keywords),
+        software_keywords=_unique(
+            keywords.software + overrides.extra_software_keywords
+        ),
+        senior_keywords=_unique(keywords.senior + overrides.extra_senior_keywords),
+        software_description_min_matches=keywords.software_description_min_matches,
+        max_required_years=_first_set(
+            overrides.max_required_years, keywords.experience.max_required_years
+        ),
+        require_junior_signal=_first_set(
+            overrides.require_junior_signal, keywords.experience.require_junior_signal
+        ),
+        preferred_locations=_first_set(overrides.locations, locations.preferred),
+        location_aliases=locations.aliases,
+        accept_remote=_first_set(overrides.accept_remote, locations.remote.accept),
+        remote_patterns=locations.remote.patterns,
+        mandatory_markers=keywords.requirement_markers.mandatory,
+        preferred_markers=keywords.requirement_markers.preferred,
+        eligibility_rules=keywords.eligibility,
+    )
+    return AppConfig(
+        filters=filters, profile=personal.profile, profile_path=profile_path
+    )
+
+
+def _load_file[M: BaseModel](path: Path, model: type[M]) -> M:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise ConfigError(f"Configuration file not found: {path}") from exc
+
+    try:
+        # safe_load only builds plain data (dicts, lists, strings...).
+        # yaml.load could construct arbitrary Python objects from the file.
+        data: Any = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path} is not valid YAML: {exc}") from exc
+
+    try:
+        return model.model_validate(data or {})
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in err['loc']) or '(file)'}: {err['msg']}"
+            for err in exc.errors()
+        )
+        raise ConfigError(f"{path} is invalid: {problems}") from exc
+
+
+def _unique(values: tuple[str, ...]) -> tuple[str, ...]:
+    """Remove duplicates but keep the original order."""
+    return tuple(dict.fromkeys(values))

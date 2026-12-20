@@ -3,8 +3,8 @@
 ## Data flow
 
 ```text
-NAV API ──► sources/nav.py ──► JobPosting ──► filters ──► scoring ──► storage ──► email
-            (client + adapter)  (models.py)   (Phase 5)  (Phase 6)  (SQLite)   (Phase 7)
+NAV API ──► sources/nav.py ──► JobPosting ──► filters.py ──► scoring ──► storage ──► email
+            (client + adapter)  (models.py)   (+ config)    (Phase 6)  (SQLite)   (Phase 7)
 ```
 
 - **Sources** speak their API's language and convert to `JobPosting`
@@ -12,6 +12,30 @@ NAV API ──► sources/nav.py ──► JobPosting ──► filters ──�
 - **`JobPosting`** is an immutable Pydantic model, the shared language of the
   application.
 - **Storage** remembers what was seen and sent, so every run is idempotent.
+
+## Configuration and filtering
+
+`config.load_config()` reads `keywords.yaml`, `locations.yaml` and the
+profile (`profile.local.yaml`, or `profile.example.yaml` as a fallback),
+validates them with Pydantic (`extra="forbid"`, so typos are errors) and
+merges them into one immutable `FilterConfig`. YAML is read with
+`yaml.safe_load`, which cannot create Python objects.
+
+`filters.JobFilter.evaluate(job, today=...)` returns a `FilterResult`:
+
+- `decision`: `match`, `review` or `reject`
+- `reasons`: human-readable explanations
+- `matched_keywords`: shown in the email digest
+- `notes`: eligibility findings (clearance, language, degree, experience),
+  each marked as `required`, `preferred` or `unclear` based on the words in
+  the sentence (`krav`, `må ha` vs. `ønskelig`, `en fordel`)
+
+Locations match on city or municipality (not county). `locations.yaml`
+can map other spellings to a preferred place (`baerum: bærum`).
+
+Keyword matching is case-insensitive and on whole words (`utvikler` does not
+match `forretningsutvikler`); a trailing `*` matches Norwegian compounds
+(`senior*` matches `seniorrådgiver`).
 
 ## Storage (SQLite)
 
@@ -56,6 +80,13 @@ A job is *pending* when it is active and no notification row exists for its
 All writes run in transactions (`Storage.transaction()`, nested calls join the
 outer one). A run saves its jobs and the new sync cursor in one transaction,
 so a crash either saves the whole run or nothing, and re-running is safe.
+
+### Cleaning up
+
+`delete_inactive_older_than(cutoff)` removes inactive jobs last seen before
+`cutoff`; their notification rows go with them through
+`ON DELETE CASCADE`. SQLite only enforces foreign keys when
+`PRAGMA foreign_keys = ON`, which `Storage` sets on every connection.
 
 ### Schema migrations
 

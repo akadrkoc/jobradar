@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 import httpx
 import pytest
@@ -66,6 +67,7 @@ def test_module_can_be_run_with_python_m() -> None:
 # --------------------------------------------------------------------------
 
 FEED_PAGE_2 = "/api/v1/feed/22222222-2222-4222-8222-222222222222"
+REPO_CONFIG = Path(__file__).resolve().parents[1] / "config"
 
 
 def _fake_nav_factory(load_fixture, requests: list):
@@ -161,6 +163,8 @@ def test_fetch_details_prints_normalized_job(
         return httpx.Response(404)
 
     monkeypatch.setenv("NAV_TOKEN", "cli-test-token")
+    monkeypatch.setenv("JOBRADAR_CONFIG_DIR", str(REPO_CONFIG))
+    monkeypatch.setenv("JOBRADAR_PROFILE", str(REPO_CONFIG / "profile.example.yaml"))
     monkeypatch.setattr(
         cli,
         "make_nav_client",
@@ -176,3 +180,18 @@ def test_fetch_details_prints_normalized_job(
     # The second active ad returns 404 in this test.
     assert "Graduate Software Engineer 2027: no longer available" in result.output
     assert "Ola Nordmann" not in result.output
+    assert "Decision:  MATCH" in result.output
+    assert "Keywords:  junior, nyutdannet, opplæring vil bli gitt" in result.output
+
+
+def test_fetch_details_with_invalid_config_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("NAV_TOKEN", "cli-test-token")
+    monkeypatch.setenv("JOBRADAR_CONFIG_DIR", str(tmp_path))  # empty directory
+
+    result = runner.invoke(app, ["fetch", "--details"])
+
+    assert result.exit_code == 1
+    assert "Configuration file not found" in result.output
+    assert "Traceback" not in result.output

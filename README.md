@@ -4,7 +4,7 @@ JobRadar is a command-line tool that collects junior and graduate software
 developer job postings in Norway from **official job APIs**, filters and
 scores them against configurable preferences, and sends a daily email digest.
 
-> Status: early development (Phase 4 of 11: SQLite storage).
+> Status: early development (Phase 5 of 11: configuration and filtering).
 
 ## Planned features
 
@@ -35,6 +35,36 @@ uv run jobradar --help
 uv run jobradar --version
 ```
 
+## Configuration
+
+JobRadar is meant to be cloned and used by anyone. All preferences live in
+YAML files, all secrets in environment variables.
+
+| File | Committed | Purpose |
+|------|-----------|---------|
+| `config/keywords.yaml` | yes | Junior, software and senior keywords; eligibility rules |
+| `config/locations.yaml` | yes | Preferred locations and remote-work patterns |
+| `config/profile.example.yaml` | yes | Template for your personal profile |
+| `config/profile.local.yaml` | **no** (Git-ignored) | Your personal profile |
+| `.env` | **no** (Git-ignored) | Tokens and SMTP credentials |
+
+Set up your own profile:
+
+```bash
+cp config/profile.example.yaml config/profile.local.yaml
+# edit locations, graduation date, Norwegian level, technologies...
+```
+
+If `profile.local.yaml` does not exist, the example profile is used.
+`JOBRADAR_CONFIG_DIR` and `JOBRADAR_PROFILE` point to other locations.
+
+Each job is classified as **match**, **review** (relevant but uncertain, e.g.
+security clearance or no junior signal) or **reject**, always with a reason.
+The rules are described in [`src/jobradar/filters.py`](src/jobradar/filters.py).
+
+You need your own NAV API token for regular use; the public token is for
+experiments only. See [docs/nav-api.md](docs/nav-api.md).
+
 ## Usage
 
 Read recent changes from NAV Arbeidsplassen and print a summary
@@ -47,7 +77,7 @@ uv run --env-file .env jobradar fetch --since-hours 24
 # Development only: use NAV's rotating public token instead
 uv run jobradar fetch --public-token --since-hours 2
 
-# Also fetch and normalize the full ads (one extra request per listed ad)
+# Also fetch, normalize and filter the full ads (one request per listed ad)
 uv run jobradar fetch --public-token --since-hours 2 --show 5 --details
 ```
 
@@ -71,14 +101,15 @@ Copy `.env.example` to `.env` for local credentials. The `.env` file and
 ```text
 src/jobradar/       application package
   cli.py            Typer command-line interface
-  config.py         environment-based configuration
+  config.py         environment variables and YAML configuration
+  filters.py        match / review / reject rules
   models.py         JobPosting domain model (Pydantic)
   storage.py        SQLite storage, deduplication, notification history
   text.py           HTML-to-text helper
   sources/nav.py    NAV pam-stilling-feed client and normalizer
 tests/              pytest test suite (offline only)
   fixtures/         sanitized sample API responses
-config/             YAML configuration (added in later phases)
+config/             YAML configuration (keywords, locations, profile)
 data/               local runtime data such as the SQLite database (ignored)
 docs/               design and API integration notes
 ```

@@ -1,0 +1,170 @@
+# Keyword lists and rules used by the job filter (src/jobradar/filters.py).
+#
+# Matching is case-insensitive and on whole words:
+#   "utvikler" matches "Utvikler" but NOT "forretningsutvikler".
+# Spaces in a keyword match any whitespace. Keep keywords lower-case.
+# A trailing "*" matches a prefix: "senior*" also matches "seniorrådgiver"
+# (useful for Norwegian compound words).
+#
+# Personal additions belong in config/profile.local.yaml, not here.
+
+# Signals that a job is meant for juniors, graduates or students.
+junior:
+  - junior
+  - graduate
+  - new graduate
+  - entry level
+  - entry-level
+  - early career
+  - trainee
+  - traineeprogram
+  - nyutdannet
+  - nyutdannede
+  - nyutdanna
+  - praksisplass
+  - internship
+  - sommerjobb
+  - karrierestart
+  - ingen erfaring nødvendig
+  - opplæring vil bli gitt
+  - 0-2 års erfaring
+
+# Signals that a job is a software job. A job is relevant if its TITLE
+# contains one of these, or its description contains at least
+# `software_description_min_matches` different ones.
+software:
+  - systemutvikler
+  - programvareutvikler
+  - utvikler
+  - backendutvikler
+  - frontendutvikler
+  - fullstackutvikler
+  - software engineer
+  - software developer
+  - it-konsulent
+  - java
+  - spring boot
+  - python
+  - react
+  - typescript
+  - kotlin
+  - .net
+  - sql
+  - docker
+  - azure
+  - aws
+  - javascript
+  - c#
+  - backend
+  - frontend
+  - fullstack
+  - full-stack
+  - devops
+  - data engineer
+
+software_description_min_matches: 2
+
+# Signals that a job is for experienced people. In the TITLE they reject the
+# job (unless the title also has a junior signal). In the DESCRIPTION they
+# never reject a job that has a junior signal: "you will work with senior
+# colleagues" is fine.
+senior:
+  - senior*
+  - erfaren
+  - erfarne
+  - experienced
+  - principal
+  - staff engineer
+  - tech lead
+  - lead developer
+  - løsningsarkitekt
+  - minimum 5 års erfaring
+  - 10+ years of experience
+
+experience:
+  # Jobs that REQUIRE more years of experience than this are rejected
+  # (or sent to manual review if they also have a junior signal).
+  max_required_years: 2
+  # false: a software job without any junior signal goes to manual review.
+  # true:  such jobs are rejected (fewer, but stricter results).
+  require_junior_signal: false
+
+# Words that tell whether a sentence describes a requirement or a wish.
+requirement_markers:
+  mandatory:
+    - krav
+    - kreves
+    - må ha
+    - må kunne
+    - må være
+    - påkrevd
+    - forutsetning
+    - minimum
+    - minst
+    - required
+    - must
+    - at least
+  preferred:
+    - ønskelig
+    - fordel
+    - en fordel
+    - gjerne
+    - nice to have
+    - preferred
+    - is a plus
+    - an advantage
+    - bonus
+
+# Eligibility checks. For each rule, the action depends on whether the
+# sentence that mentions it is a requirement, a preference or unclear:
+#   flag   - keep the job, show a note in the digest
+#   review - keep the job, but mark it for manual review
+#   reject - drop the job
+eligibility:
+  - id: security_clearance
+    label: Security clearance
+    patterns: [sikkerhetsklarering, klarering, klareres, security clearance]
+    when_required: review
+    when_unclear: review
+    when_preferred: flag
+
+  - id: norwegian_native
+    label: Native-level Norwegian
+    patterns: [morsmål, morsmålsnivå, native norwegian, norwegian native]
+    when_required: review
+    when_unclear: review
+    when_preferred: flag
+
+  - id: norwegian_fluent
+    label: Fluent Norwegian
+    patterns:
+      - flytende norsk
+      - beherske norsk
+      - norsk muntlig og skriftlig
+      - skriftlig og muntlig norsk
+      - fluent norwegian
+      - fluent in norwegian
+    when_required: flag
+    when_unclear: flag
+    when_preferred: flag
+
+  - id: master_degree
+    label: Master's degree
+    patterns: [mastergrad, masterutdanning, master's degree, masters degree, sivilingeniør]
+    when_required: review
+    when_unclear: flag
+    when_preferred: flag
+
+  - id: completed_degree
+    label: Completed degree before start
+    patterns: [ferdig utdannet, fullført utdanning, fullført bachelor, completed degree]
+    when_required: flag
+    when_unclear: flag
+    when_preferred: flag
+
+  - id: student_enrollment
+    label: Active student enrollment
+    patterns: [aktiv student, registrert student, må være student, currently enrolled, enrolled student]
+    when_required: flag
+    when_unclear: flag
+    when_preferred: flag
