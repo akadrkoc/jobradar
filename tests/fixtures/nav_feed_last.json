@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "title": "Stillingsfeeden fra arbeidsplassen.no",
+  "home_page_url": "https://arbeidsplassen.nav.no",
+  "feed_url": "/api/v1/feed/22222222-2222-4222-8222-222222222222",
+  "description": "Feed med stillinger fra arbeidsplassen.no",
+  "next_url": null,
+  "id": "22222222-2222-4222-8222-222222222222",
+  "next_id": null,
+  "items": [
+    {
+      "id": "cccccccc-0000-4000-8000-000000000003",
+      "url": "/api/v1/feedentry/cccccccc-0000-4000-8000-000000000003",
+      "title": "Graduate Software Engineer 2027",
+      "content_text": "Stillingsannonse",
+      "date_modified": "2026-12-19T09:15:00.123456+01:00",
+      "_feed_entry": {
+        "uuid": "cccccccc-0000-4000-8000-000000000003",
+        "status": "ACTIVE",
+        "title": "Graduate Software Engineer 2027",
+        "businessName": "Nordlys Konsulent AS",
+        "municipal": "LILLESTRØM",
+        "sistEndret": "2026-12-19T09:15:00.123456+01:00"
+      }
+    }
+  ]
+}

@@ -3,10 +3,13 @@
 import subprocess
 import sys
 
+import httpx
+import pytest
 from typer.testing import CliRunner
 
-from jobradar import __version__
+from jobradar import __version__, cli
 from jobradar.cli import app
+from jobradar.sources.nav import NavClient
 
 runner = CliRunner()
 
@@ -56,3 +59,89 @@ def test_module_can_be_run_with_python_m() -> None:
 
     assert result.returncode == 0
     assert result.stdout.strip() == f"jobradar {__version__}"
+
+
+# --------------------------------------------------------------------------
+# fetch
+# --------------------------------------------------------------------------
+
+FEED_PAGE_2 = "/api/v1/feed/22222222-2222-4222-8222-222222222222"
+
+
+def _fake_nav_factory(load_fixture, requests: list):
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/v1/feed":
+            return httpx.Response(200, json=load_fixture("nav_feed.json"))
+        return httpx.Response(200, json=load_fixture("nav_feed_last.json"))
+
+    def factory(token: str) -> NavClient:
+        return NavClient(token, transport=httpx.MockTransport(handler))
+
+    return factory
+
+
+def test_fetch_prints_summary(monkeypatch: pytest.MonkeyPatch, load_fixture) -> None:
+    requests: list[httpx.Request] = []
+    monkeypatch.setenv("NAV_TOKEN", "cli-test-token")
+    monkeypatch.setattr(
+        cli, "make_nav_client", _fake_nav_factory(load_fixture, requests)
+    )
+
+    result = runner.invoke(app, ["fetch", "--since-hours", "6"])
+
+    assert result.exit_code == 0, result.output
+    assert "Pages fetched:  2" in result.output
+    assert "Feed items:     4" in result.output
+    assert "Unique ads:     3" in result.output
+    assert "Active ads:     2" in result.output
+    assert "Inactive ads:   1" in result.output
+    assert "Junior systemutvikler | Eksempel Teknologi AS | Oslo" in result.output
+    # The deactivated ad must not be listed.
+    assert "Bærum" not in result.output
+    assert "cli-test-token" not in result.output
+    assert [r.url.path for r in requests] == ["/api/v1/feed", FEED_PAGE_2]
+
+
+def test_fetch_reports_when_more_pages_exist(
+    monkeypatch: pytest.MonkeyPatch, load_fixture
+) -> None:
+    monkeypatch.setenv("NAV_TOKEN", "cli-test-token")
+    monkeypatch.setattr(cli, "make_nav_client", _fake_nav_factory(load_fixture, []))
+
+    result = runner.invoke(app, ["fetch", "--max-pages", "1"])
+
+    assert result.exit_code == 0, result.output
+    assert "More changes are available" in result.output
+
+
+def test_fetch_without_token_fails_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NAV_TOKEN", raising=False)
+
+    result = runner.invoke(app, ["fetch"])
+
+    assert result.exit_code == 1
+    assert "NAV_TOKEN is not set" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_fetch_with_public_token_flag(
+    monkeypatch: pytest.MonkeyPatch, load_fixture
+) -> None:
+    requests: list[httpx.Request] = []
+    monkeypatch.delenv("NAV_TOKEN", raising=False)
+    monkeypatch.setattr(cli, "fetch_public_token", lambda: "public-dev-token")
+    monkeypatch.setattr(
+        cli, "make_nav_client", _fake_nav_factory(load_fixture, requests)
+    )
+
+    result = runner.invoke(app, ["fetch", "--public-token"])
+
+    assert result.exit_code == 0, result.output
+    assert requests[0].headers["Authorization"] == "Bearer public-dev-token"
+
+
+def test_fetch_rejects_invalid_options() -> None:
+    result = runner.invoke(app, ["fetch", "--since-hours", "0"])
+
+    assert result.exit_code == 2

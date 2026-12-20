@@ -1,0 +1,53 @@
+{
+  "uuid": "aaaaaaaa-0000-4000-8000-000000000001",
+  "ad_content": {
+    "uuid": "aaaaaaaa-0000-4000-8000-000000000001",
+    "published": "2026-12-18T00:00:00+01:00",
+    "expires": "2027-01-15T00:00:00+01:00",
+    "updated": "2026-12-18T13:00:03.925578+01:00",
+    "workLocations": [
+      {
+        "country": "NORGE",
+        "address": "Eksempelgata 1",
+        "city": "OSLO",
+        "postalCode": "0150",
+        "county": "OSLO",
+        "municipal": "OSLO"
+      }
+    ],
+    "contactList": [
+      {
+        "name": "Ola Nordmann",
+        "email": "ola.nordmann@example.com",
+        "phone": "+47 00 00 00 00",
+        "role": null,
+        "title": "Teamleder"
+      }
+    ],
+    "title": "Junior systemutvikler",
+    "description": "<p>Vi søker en nyutdannet utvikler med interesse for Java og Spring Boot. Opplæring vil bli gitt.</p>",
+    "sourceurl": "",
+    "source": "IMPORTAPI",
+    "applicationUrl": "https://example.com/apply/123",
+    "applicationDue": "2027-01-15T00:00:00",
+    "occupationCategories": [
+      {"level1": "IT", "level2": "Utvikling"}
+    ],
+    "categoryList": [],
+    "jobtitle": "Systemutvikler",
+    "link": "https://arbeidsplassen.nav.no/stillinger/stilling/aaaaaaaa-0000-4000-8000-000000000001",
+    "employer": {
+      "name": "Eksempel Teknologi AS",
+      "orgnr": null,
+      "description": "<p>Et eksempelselskap.</p>",
+      "homepage": "https://example.com"
+    },
+    "engagementtype": "Fast",
+    "extent": "Heltid",
+    "starttime": "Etter avtale",
+    "positioncount": "1",
+    "sector": "Privat"
+  },
+  "sistEndret": "2026-12-18T13:00:03.925+01:00",
+  "status": "ACTIVE"
+}

@@ -1,0 +1,57 @@
+{
+  "version": "1.0",
+  "title": "Stillingsfeeden fra arbeidsplassen.no",
+  "home_page_url": "https://arbeidsplassen.nav.no",
+  "feed_url": "/api/v1/feed/11111111-1111-4111-8111-111111111111",
+  "description": "Feed med stillinger fra arbeidsplassen.no",
+  "next_url": "/api/v1/feed/22222222-2222-4222-8222-222222222222",
+  "id": "11111111-1111-4111-8111-111111111111",
+  "next_id": "22222222-2222-4222-8222-222222222222",
+  "items": [
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "url": "/api/v1/feedentry/aaaaaaaa-0000-4000-8000-000000000001",
+      "title": "Junior systemutvikler",
+      "content_text": "Stillingsannonse",
+      "date_modified": "2026-12-18T13:00:03.925578+01:00",
+      "_feed_entry": {
+        "uuid": "aaaaaaaa-0000-4000-8000-000000000001",
+        "status": "ACTIVE",
+        "title": "Junior systemutvikler",
+        "businessName": "Eksempel Teknologi AS",
+        "municipal": "OSLO",
+        "sistEndret": "2026-12-18T13:00:03.925578+01:00"
+      }
+    },
+    {
+      "id": "bbbbbbbb-0000-4000-8000-000000000002",
+      "url": "/api/v1/feedentry/bbbbbbbb-0000-4000-8000-000000000002",
+      "title": "Utvikler – Bærum",
+      "content_text": "Stillingsannonse",
+      "date_modified": "2026-12-18T13:31:31.991823+01:00",
+      "_feed_entry": {
+        "uuid": "bbbbbbbb-0000-4000-8000-000000000002",
+        "status": "ACTIVE",
+        "title": "Utvikler – Bærum",
+        "businessName": "Fjordkode Ærlig Økonomi AS",
+        "municipal": "BÆRUM",
+        "sistEndret": "2026-12-18T13:31:31.991823+01:00"
+      }
+    },
+    {
+      "id": "bbbbbbbb-0000-4000-8000-000000000002",
+      "url": "/api/v1/feedentry/bbbbbbbb-0000-4000-8000-000000000002",
+      "title": "...",
+      "content_text": "Stillingsannonse",
+      "date_modified": "2026-12-18T13:32:22.603793+01:00",
+      "_feed_entry": {
+        "uuid": "bbbbbbbb-0000-4000-8000-000000000002",
+        "status": "INACTIVE",
+        "title": "...",
+        "businessName": "",
+        "municipal": "BÆRUM",
+        "sistEndret": "2026-12-18T13:32:22.603793+01:00"
+      }
+    }
+  ]
+}

@@ -48,7 +48,7 @@ The owner builds it to **learn professional software engineering**.
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 1 | Project setup and development environment | done |
-| 2 | NAV API client and authentication | |
+| 2 | NAV API client and authentication | done |
 | 3 | `JobPosting` model and normalization | |
 | 4 | SQLite storage and deduplication | |
 | 5 | YAML configuration and filtering | |
@@ -77,6 +77,8 @@ Ruff, Docker, GitHub Actions.
   The public token is for development experiments only.
 - Avoid storing unnecessary personal contact information.
 
+See `docs/nav-api.md` for live-verified NAV API behaviour.
+
 ## Security
 
 - Load credentials from environment variables (see `.env.example`).
@@ -96,6 +98,7 @@ Ruff, Docker, GitHub Actions.
 ```bash
 uv sync                      # install dependencies
 uv run jobradar --help       # run the CLI
+uv run --env-file .env jobradar fetch   # NAV summary using .env
 uv run pytest                # run tests
 uv run ruff check .          # lint
 uv run ruff format .         # format
