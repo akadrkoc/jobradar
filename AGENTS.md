@@ -56,7 +56,7 @@ The owner builds it to **learn professional software engineering**.
 | 4 | SQLite storage and deduplication | done |
 | 5 | YAML configuration and filtering | done |
 | 6 | Scoring | done |
-| 7 | Email notifications | |
+| 7 | Email notifications | done |
 | 8 | Complete pipeline and CLI | |
 | 9 | Docker and GitHub Actions | |
 | 10 | Additional API sources (Jobbnorge, SmartRecruiters) | |

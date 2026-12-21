@@ -11,6 +11,8 @@ Preferences come from YAML files in the ``config/`` directory:
 
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass, field
+from email.utils import getaddresses
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -50,6 +52,54 @@ def get_required_env(name: str, environ: Mapping[str, str] | None = None) -> str
             f"Environment variable {name} is not set. See .env.example for help."
         )
     return value
+
+
+@dataclass(frozen=True, slots=True)
+class SmtpSettings:
+    """How to send email. The password is hidden from ``repr()`` and logs."""
+
+    host: str
+    port: int
+    username: str
+    password: str = field(repr=False)
+    sender: str
+    recipients: tuple[str, ...]
+
+
+def load_smtp_settings(environ: Mapping[str, str] | None = None) -> SmtpSettings:
+    """Read the ``SMTP_*`` and ``EMAIL_*`` environment variables.
+
+    ``EMAIL_TO`` may hold several addresses separated by commas.
+
+    Raises:
+        ConfigError: If a variable is missing or invalid.
+    """
+    port = get_required_env("SMTP_PORT", environ)
+    if not port.isdecimal() or not 1 <= int(port) <= 65535:
+        raise ConfigError("SMTP_PORT must be a number between 1 and 65535.")
+    sender = _addresses("EMAIL_FROM", environ)
+    if len(sender) != 1:
+        raise ConfigError("EMAIL_FROM must be a single email address.")
+    return SmtpSettings(
+        host=get_required_env("SMTP_HOST", environ),
+        port=int(port),
+        username=get_required_env("SMTP_USERNAME", environ),
+        password=get_required_env("SMTP_PASSWORD", environ),
+        sender=sender[0],
+        recipients=_addresses("EMAIL_TO", environ),
+    )
+
+
+def _addresses(name: str, environ: Mapping[str, str] | None) -> tuple[str, ...]:
+    value = get_required_env(name, environ)
+    addresses = tuple(address for _, address in getaddresses([value]))
+    # A line break could smuggle extra headers into the email.
+    if any(char in value for char in "\r\n") or not all(
+        local and domain
+        for local, _, domain in (address.rpartition("@") for address in addresses)
+    ):
+        raise ConfigError(f"{name} is not a valid email address.")
+    return addresses
 
 
 # --------------------------------------------------------------------------

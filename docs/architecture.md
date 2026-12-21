@@ -101,3 +101,19 @@ order. `scoring.score_job(job, config)` is a pure function; its points come
 from `config/scoring.yaml`, technologies and graduation year from the profile,
 and junior/senior keywords from the filter configuration.
 `tests/test_scoring.py` specifies the expected behaviour.
+
+## Email digest
+
+`notifications/base.py` holds the digest data, `notifications/email.py`
+renders and sends it. Matches and jobs for manual review are separate
+sections, each sorted by score.
+
+- **Encryption is mandatory:** port 465 uses TLS from the start, other ports
+  must complete STARTTLS before login. Certificates are always verified.
+- **Ad text is untrusted:** every value is HTML-escaped, and only http(s)
+  links can reach the email (enforced by `JobPosting`).
+- **Data minimisation:** descriptions are never included, because they may
+  name contact persons.
+- **Failures are explicit:** `send_message()` returns only if every recipient
+  was accepted, otherwise it raises `NotificationError`. The pipeline records
+  notifications after it returns, so failed jobs stay pending.

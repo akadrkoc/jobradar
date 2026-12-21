@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from jobradar import __version__, cli
 from jobradar.cli import app
+from jobradar.notifications.base import NotificationError
 from jobradar.sources.nav import NavClient
 
 runner = CliRunner()
@@ -197,3 +198,69 @@ def test_fetch_details_with_invalid_config_fails_cleanly(
     assert result.exit_code == 1
     assert "Configuration file not found" in result.output
     assert "Traceback" not in result.output
+
+
+# --------------------------------------------------------------------------
+# test-email
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[object]:
+    """Replace sending and run in an empty directory. Returns sent messages."""
+    messages: list[object] = []
+    monkeypatch.setattr(cli, "send_message", lambda msg, _: messages.append(msg))
+    monkeypatch.chdir(tmp_path)
+    for name in ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD"):
+        monkeypatch.setenv(name, "value")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("EMAIL_FROM", "radar@example.com")
+    monkeypatch.setenv("EMAIL_TO", "me@example.com")
+    return messages
+
+
+def test_test_email_sends_one_sample(sent: list[object]) -> None:
+    result = runner.invoke(app, ["test-email"])
+
+    assert result.exit_code == 0, result.output
+    assert len(sent) == 1
+
+
+def test_test_email_dry_run_needs_no_settings_and_sends_nothing(
+    sent: list[object], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("SMTP_HOST")
+
+    result = runner.invoke(app, ["test-email", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert sent == []
+    assert "nothing was sent" in result.output
+    assert "[Sample]" in (tmp_path / "data/email-preview.html").read_text("utf-8")
+
+
+def test_test_email_without_settings_fails_cleanly(
+    sent: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SMTP_PASSWORD")
+
+    result = runner.invoke(app, ["test-email"])
+
+    assert result.exit_code == 1
+    assert "SMTP_PASSWORD is not set" in result.output
+    assert sent == []
+
+
+def test_test_email_reports_delivery_failure(
+    sent: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(message: object, settings: object) -> None:
+        raise NotificationError("Could not send email.")
+
+    monkeypatch.setattr(cli, "send_message", fail)
+
+    result = runner.invoke(app, ["test-email"])
+
+    assert result.exit_code == 1
+    assert "Could not send email." in result.output
+    assert "Test email sent" not in result.output

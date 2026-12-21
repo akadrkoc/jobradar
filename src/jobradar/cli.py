@@ -3,7 +3,8 @@
 Commands are added gradually as the underlying features are implemented.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
@@ -15,8 +16,17 @@ from jobradar.config import (
     ScoringConfig,
     get_required_env,
     load_config,
+    load_smtp_settings,
 )
-from jobradar.filters import JobFilter
+from jobradar.filters import Decision, FilterResult, JobFilter
+from jobradar.models import JobLocation, JobPosting, JobSource, JobStatus
+from jobradar.notifications.base import Digest, DigestJob, NotificationError
+from jobradar.notifications.email import (
+    build_message,
+    render_html,
+    render_text,
+    send_message,
+)
 from jobradar.scoring import MAX_SCORE, score_job
 from jobradar.sources.nav import (
     FeedSyncResult,
@@ -30,6 +40,7 @@ from jobradar.sources.nav import (
 )
 
 OSLO_TZ = ZoneInfo("Europe/Oslo")
+EMAIL_PREVIEW_PATH = Path("data/email-preview.html")
 
 app = typer.Typer(
     name="jobradar",
@@ -163,3 +174,72 @@ def _print_details(
         typer.echo(f"    Keywords:  {', '.join(result.matched_keywords)}")
     for note in result.notes:
         typer.echo(f"    Note:      {note.label} ({note.requirement})")
+
+
+@app.command("test-email")
+def test_email(
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="Print the email and save the HTML; send nothing."
+        ),
+    ] = False,
+) -> None:
+    """Send a sample digest with made-up jobs to check the email settings."""
+    digest = sample_digest(datetime.now(OSLO_TZ).date())
+    if dry_run:
+        EMAIL_PREVIEW_PATH.parent.mkdir(parents=True, exist_ok=True)
+        EMAIL_PREVIEW_PATH.write_text(render_html(digest), encoding="utf-8")
+        typer.echo(render_text(digest))
+        typer.echo(f"Dry run: nothing was sent. HTML saved to {EMAIL_PREVIEW_PATH}")
+        return
+    try:
+        settings = load_smtp_settings()
+        send_message(build_message(digest, settings), settings)
+    except (ConfigError, NotificationError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo("Test email sent. Check your inbox (and the spam folder).")
+
+
+def sample_digest(day: date) -> Digest:
+    """Two fictional jobs that show every part of the email."""
+
+    def job(number: int, title: str, city: str, **extra: date | str) -> JobPosting:
+        return JobPosting(
+            source=JobSource.NAV,
+            external_id=f"sample-{number}",
+            title=title,
+            company="Eksempel Teknologi AS",
+            locations=(JobLocation(city=city),),
+            url=f"https://example.com/jobs/{number}",
+            status=JobStatus.ACTIVE,
+            **extra,
+        )
+
+    return Digest(
+        day=day,
+        jobs_processed=2,
+        jobs=(
+            DigestJob(
+                job(
+                    1,
+                    "[Sample] Junior systemutvikler",
+                    "OSLO",
+                    deadline=day + timedelta(days=14),
+                ),
+                FilterResult(
+                    Decision.MATCH, ("Junior signal: junior.",), ("junior", "java")
+                ),
+                score=56,
+            ),
+            DigestJob(
+                job(2, "[Sample] Utvikler", "BÆRUM", deadline_text="Snarest"),
+                FilterResult(
+                    Decision.REVIEW, ("No junior or graduate signal.",), ("utvikler",)
+                ),
+                score=16,
+                is_update=True,
+            ),
+        ),
+    )
