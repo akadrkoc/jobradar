@@ -1,0 +1,13 @@
+# Points used by score_job() in src/jobradar/scoring.py.
+# Scores always end up between 0 and 100. All values must be 0 or higher;
+# penalties are written as positive numbers and subtracted.
+weights:
+  junior_in_title: 40
+  junior_in_description: 25
+  # Per different technology from your profile, up to max_technology_points.
+  technology: 8
+  max_technology_points: 40
+  # A junior ad that mentions the year you graduate, e.g. "Graduate 2027".
+  graduation_year: 15
+  # Senior words in an ad that has no junior signal at all.
+  senior_penalty: 15

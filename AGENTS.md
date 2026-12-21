@@ -29,12 +29,11 @@ The owner builds it to **learn professional software engineering**.
    are learned, which files change.
 4. After each phase, provide: explanation, verification commands, real test
    results, common beginner mistakes, interview questions with suggested
-   answers, a suggested commit message, and a small exercise.
+   answers, and a suggested commit message. Do not give exercises.
 5. Ask when a meaningful decision is ambiguous.
 6. Do not implement future phases prematurely.
-7. **Do not implement the scoring algorithm.** Provide only the signature,
-   types, docstring, unit tests, example postings, expected behaviour and edge
-   cases. Review the owner's implementation; give hints before solutions.
+7. The owner delegated the scoring algorithm (Phase 6) to the assistant.
+   Explain it well enough that the owner can defend it in an interview.
 8. Prefer simple, readable, production-quality Python. Avoid premature
    abstractions and introduce dependencies only when needed.
 9. Explain design patterns when introducing them.
@@ -45,7 +44,7 @@ The owner builds it to **learn professional software engineering**.
 13. **Git is manual.** Never run `git add`, `git commit`, `git push` or
     branch commands. Write the code, then give the owner the commands to run.
 14. **One branch per phase** (e.g. `feature/phase-4-storage`), merged into
-    `main` after review. Exercises from earlier phases get their own branch.
+    `main` after review.
 
 ## Roadmap
 
@@ -56,7 +55,7 @@ The owner builds it to **learn professional software engineering**.
 | 3 | `JobPosting` model and normalization | done |
 | 4 | SQLite storage and deduplication | done |
 | 5 | YAML configuration and filtering | done |
-| 6 | Scoring interface and tests (owner implements) | |
+| 6 | Scoring | done |
 | 7 | Email notifications | |
 | 8 | Complete pipeline and CLI | |
 | 9 | Docker and GitHub Actions | |

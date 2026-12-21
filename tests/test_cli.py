@@ -181,6 +181,8 @@ def test_fetch_details_prints_normalized_job(
     assert "Graduate Software Engineer 2027: no longer available" in result.output
     assert "Ola Nordmann" not in result.output
     assert "Decision:  MATCH" in result.output
+    # Junior title (40) + java and spring boot (2 x 8) + "2027" is not in the ad.
+    assert "Score:     56/100" in result.output
     assert "Keywords:  junior, nyutdannet, opplæring vil bli gitt" in result.output
 
 

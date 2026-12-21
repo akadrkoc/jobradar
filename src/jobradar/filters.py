@@ -107,6 +107,12 @@ class KeywordMatcher:
     def any(self, text: str) -> bool:
         return any(pattern.search(text) for _, pattern in self._patterns)
 
+    def remove(self, text: str) -> str:
+        """Return ``text`` with every keyword blanked out."""
+        for _, pattern in self._patterns:
+            text = pattern.sub(" ", text)
+        return text
+
 
 def _keyword_pattern(keyword: str) -> re.Pattern[str]:
     # A trailing "*" makes the keyword a prefix: "senior*" also matches the
@@ -131,6 +137,7 @@ class JobFilter:
         self._config = config
         self._junior = KeywordMatcher(config.junior_keywords)
         self._software = KeywordMatcher(config.software_keywords)
+        self._software_ignore = KeywordMatcher(config.software_ignore_phrases)
         self._senior = KeywordMatcher(config.senior_keywords)
         self._remote = KeywordMatcher(config.remote_patterns)
         self._mandatory = KeywordMatcher(config.mandatory_markers)
@@ -152,8 +159,8 @@ class JobFilter:
         full_text = f"{title}\n{description}"
 
         junior_hits = self._junior.find(full_text)
-        software_title = self._software.find(title)
-        software_text = self._software.find(full_text)
+        software_title = self._find_software(title)
+        software_text = self._find_software(full_text)
         matched = tuple(dict.fromkeys(junior_hits + software_text))
         is_remote = self._config.accept_remote and self._remote.any(full_text)
 
@@ -180,7 +187,7 @@ class JobFilter:
                 )
 
         # 3. Software relevance
-        description_hits = self._software.find(description)
+        description_hits = self._find_software(description)
         if not software_title and (
             len(description_hits) < self._config.software_description_min_matches
         ):
@@ -240,6 +247,9 @@ class JobFilter:
         if review:
             return result(Decision.REVIEW, *review)
         return result(Decision.MATCH, f"Junior signal: {', '.join(junior_hits)}.")
+
+    def _find_software(self, text: str) -> list[str]:
+        return self._software.find(self._software_ignore.remove(text))
 
     def _in_preferred_location(self, job: JobPosting) -> bool:
         for location in job.locations:

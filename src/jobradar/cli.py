@@ -10,8 +10,14 @@ from zoneinfo import ZoneInfo
 import typer
 
 from jobradar import __version__
-from jobradar.config import ConfigError, get_required_env, load_config
+from jobradar.config import (
+    ConfigError,
+    ScoringConfig,
+    get_required_env,
+    load_config,
+)
 from jobradar.filters import JobFilter
+from jobradar.scoring import MAX_SCORE, score_job
 from jobradar.sources.nav import (
     FeedSyncResult,
     NavApiError,
@@ -97,15 +103,16 @@ def fetch(
     try:
         token = fetch_public_token() if public_token else get_required_env("NAV_TOKEN")
         since = datetime.now(UTC) - timedelta(hours=since_hours)
-        job_filter = JobFilter(load_config().filters) if details else None
+        config = load_config() if details else None
+        job_filter = JobFilter(config.filters) if config else None
         with make_nav_client(token) as nav:
             result = nav.sync(since=since, max_pages=max_pages)
             ads = latest_by_entry(result.items)
             active = [ad for ad in ads if ad.is_active]
             _print_summary(result, ads, active)
             for ad in active[:show]:
-                if job_filter is not None:
-                    _print_details(nav, ad, job_filter)
+                if config is not None and job_filter is not None:
+                    _print_details(nav, ad, job_filter, config.scoring)
                 else:
                     location = ad.municipal.title() or "Unknown location"
                     typer.echo(f"- {ad.title} | {ad.business_name} | {location}")
@@ -126,7 +133,9 @@ def _print_summary(
         typer.echo("More changes are available (raise --max-pages to read them).")
 
 
-def _print_details(nav: NavClient, ad: NavFeedItem, job_filter: JobFilter) -> None:
+def _print_details(
+    nav: NavClient, ad: NavFeedItem, job_filter: JobFilter, scoring: ScoringConfig
+) -> None:
     """Fetch one ad, convert it to a JobPosting, filter it and print a summary."""
     try:
         entry = nav.get_entry(ad.entry_id)
@@ -148,6 +157,8 @@ def _print_details(nav: NavClient, ad: NavFeedItem, job_filter: JobFilter) -> No
 
     result = job_filter.evaluate(job, today=datetime.now(OSLO_TZ).date())
     typer.echo(f"    Decision:  {result.decision.upper()} - {' '.join(result.reasons)}")
+    if result.is_relevant:
+        typer.echo(f"    Score:     {score_job(job, scoring)}/{MAX_SCORE}")
     if result.matched_keywords:
         typer.echo(f"    Keywords:  {', '.join(result.matched_keywords)}")
     for note in result.notes:

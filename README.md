@@ -4,7 +4,7 @@ JobRadar is a command-line tool that collects junior and graduate software
 developer job postings in Norway from **official job APIs**, filters and
 scores them against configurable preferences, and sends a daily email digest.
 
-> Status: early development (Phase 5 of 11: configuration and filtering).
+> Status: early development (Phase 6 of 11: scoring).
 
 ## Planned features
 
@@ -44,6 +44,7 @@ YAML files, all secrets in environment variables.
 |------|-----------|---------|
 | `config/keywords.yaml` | yes | Junior, software and senior keywords; eligibility rules |
 | `config/locations.yaml` | yes | Preferred locations and remote-work patterns |
+| `config/scoring.yaml` | yes | Points used to rank jobs |
 | `config/profile.example.yaml` | yes | Template for your personal profile |
 | `config/profile.local.yaml` | **no** (Git-ignored) | Your personal profile |
 | `.env` | **no** (Git-ignored) | Tokens and SMTP credentials |
@@ -103,6 +104,7 @@ src/jobradar/       application package
   cli.py            Typer command-line interface
   config.py         environment variables and YAML configuration
   filters.py        match / review / reject rules
+  scoring.py        job ranking (0-100)
   models.py         JobPosting domain model (Pydantic)
   storage.py        SQLite storage, deduplication, notification history
   text.py           HTML-to-text helper

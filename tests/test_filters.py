@@ -580,6 +580,16 @@ def default_filter() -> JobFilter:
         ("Erfarne fullstackutviklere", "Java og React.", "Oslo", Decision.REJECT),
         ("Data Engineer", "Junior role. You build pipelines.", "Oslo", Decision.MATCH),
         ("Junior utvikler", "Java og SQL.", "Baerum", Decision.MATCH),
+        # "utvikler" as a verb is not a developer job...
+        (
+            "Vil du lede HR i en kommune som utvikler tjenester?",
+            "Vi utvikler morgendagens arbeidsplass.",
+            "Oslo",
+            Decision.REJECT,
+        ),
+        # ...but a real developer ad is still found through its other words.
+        ("Jobb som utvikler", "Junior. Java og SQL.", "Oslo", Decision.MATCH),
+        ("Utvikler som vil bygge", "Betalingsløsninger.", "Oslo", Decision.REVIEW),
         ("Junior utvikler", "Java og React.", "Trondheim", Decision.REJECT),
     ],
 )
