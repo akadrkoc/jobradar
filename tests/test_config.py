@@ -8,6 +8,7 @@ from jobradar.config import (
     ConfigError,
     get_required_env,
     load_config,
+    load_smtp_settings,
     resolve_config_dir,
     resolve_profile_path,
 )
@@ -225,3 +226,49 @@ def test_config_dir_from_environment() -> None:
     assert resolve_config_dir({"JOBRADAR_CONFIG_DIR": "/etc/jobradar"}) == Path(
         "/etc/jobradar"
     )
+
+
+# --------------------------------------------------------------------------
+# SMTP settings
+# --------------------------------------------------------------------------
+
+SMTP_ENV = {
+    "SMTP_HOST": "smtp.example.com",
+    "SMTP_PORT": "587",
+    "SMTP_USERNAME": "user",
+    "SMTP_PASSWORD": "secret",
+    "EMAIL_FROM": "radar@example.com",
+    "EMAIL_TO": "me@example.com, you@example.com",
+}
+
+
+def test_smtp_settings_are_read_and_password_is_hidden() -> None:
+    settings = load_smtp_settings(SMTP_ENV)
+
+    assert settings.port == 587
+    assert settings.password == "secret"
+    assert settings.recipients == ("me@example.com", "you@example.com")
+    assert "secret" not in repr(settings)
+
+
+@pytest.mark.parametrize("name", list(SMTP_ENV))
+def test_every_smtp_variable_is_required(name: str) -> None:
+    with pytest.raises(ConfigError, match=name):
+        load_smtp_settings({**SMTP_ENV, name: ""})
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("SMTP_PORT", "smtp"),
+        ("SMTP_PORT", "0"),
+        ("SMTP_PORT", "70000"),
+        ("EMAIL_FROM", "not-an-address"),
+        ("EMAIL_FROM", "a@example.com, b@example.com"),
+        ("EMAIL_TO", "me@example.com, broken"),
+        ("EMAIL_TO", "me@example.com\nBcc: spam@example.com"),
+    ],
+)
+def test_invalid_smtp_values_are_rejected(name: str, value: str) -> None:
+    with pytest.raises(ConfigError, match=name):
+        load_smtp_settings({**SMTP_ENV, name: value})
