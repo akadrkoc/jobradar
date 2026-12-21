@@ -55,10 +55,21 @@ remote:
   patterns: [fully remote]
 """
 
+SCORING_YAML = """
+weights:
+  junior_in_title: 40
+  junior_in_description: 25
+  technology: 8
+  max_technology_points: 40
+  graduation_year: 15
+  senior_penalty: 15
+"""
+
 
 def write_config(tmp_path: Path, profile: str = "") -> Path:
     (tmp_path / "keywords.yaml").write_text(KEYWORDS_YAML, encoding="utf-8")
     (tmp_path / "locations.yaml").write_text(LOCATIONS_YAML, encoding="utf-8")
+    (tmp_path / "scoring.yaml").write_text(SCORING_YAML, encoding="utf-8")
     (tmp_path / "profile.example.yaml").write_text(profile, encoding="utf-8")
     return tmp_path
 
@@ -114,6 +125,34 @@ filters:
     assert config.filters.require_junior_signal is True
     # Added, lower-cased and without duplicates.
     assert config.filters.junior_keywords == ("junior", "nyutdannet", "sommerstudent")
+
+
+def test_scoring_config_combines_profile_keywords_and_weights(tmp_path: Path) -> None:
+    profile = """
+profile:
+  graduation: 2027-06
+  technologies: [Java, SQL]
+filters:
+  extra_junior_keywords: [sommerstudent]
+"""
+    scoring = load_config(write_config(tmp_path, profile)).scoring
+
+    assert scoring.graduation_year == 2027
+    assert scoring.technologies == ("java", "sql")
+    assert "sommerstudent" in scoring.junior_keywords
+    assert scoring.weights.junior_in_title == 40
+
+
+def test_negative_weight_is_rejected(tmp_path: Path) -> None:
+    write_config(tmp_path)
+    path = tmp_path / "scoring.yaml"
+    path.write_text(
+        SCORING_YAML.replace("senior_penalty: 15", "senior_penalty: -15"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError, match="senior_penalty"):
+        load_config(tmp_path)
 
 
 def test_empty_profile_file_uses_defaults(tmp_path: Path) -> None:

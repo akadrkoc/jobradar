@@ -93,3 +93,11 @@ so a crash either saves the whole run or nothing, and re-running is safe.
 The schema version lives in `PRAGMA user_version`. Migrations are appended to
 `_MIGRATIONS` in `storage.py` and applied automatically on start-up; a
 database from a newer version is refused.
+
+## Scoring
+
+The filter decides whether a job is shown, the score (0-100) decides the
+order. `scoring.score_job(job, config)` is a pure function; its points come
+from `config/scoring.yaml`, technologies and graduation year from the profile,
+and junior/senior keywords from the filter configuration.
+`tests/test_scoring.py` specifies the expected behaviour.

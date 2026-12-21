@@ -3,7 +3,8 @@
 Secrets (tokens, passwords) come from environment variables.
 Preferences come from YAML files in the ``config/`` directory:
 
-- ``keywords.yaml`` and ``locations.yaml``: shared defaults, committed.
+- ``keywords.yaml``, ``locations.yaml`` and ``scoring.yaml``: shared defaults,
+  committed.
 - ``profile.local.yaml``: personal settings, Git-ignored. If it does not
   exist, ``profile.example.yaml`` is used so a fresh clone works at once.
 """
@@ -85,6 +86,7 @@ class FilterConfig(_Strict):
     software_keywords: tuple[Keyword, ...] = Field(min_length=1)
     senior_keywords: tuple[Keyword, ...] = ()
     software_description_min_matches: int = Field(default=2, ge=1)
+    software_ignore_phrases: tuple[Keyword, ...] = ()
     max_required_years: int = Field(default=2, ge=0)
     require_junior_signal: bool = False
     preferred_locations: tuple[Keyword, ...] = ()
@@ -107,10 +109,32 @@ class Profile(_Strict):
     technologies: tuple[Keyword, ...] = ()
 
 
+class ScoringWeights(_Strict):
+    """Points for each signal. Penalties are positive and get subtracted."""
+
+    junior_in_title: int = Field(ge=0)
+    junior_in_description: int = Field(ge=0)
+    technology: int = Field(ge=0)
+    max_technology_points: int = Field(ge=0)
+    graduation_year: int = Field(ge=0)
+    senior_penalty: int = Field(ge=0)
+
+
+class ScoringConfig(_Strict):
+    """Everything ``score_job`` needs, after merging all YAML files."""
+
+    junior_keywords: tuple[Keyword, ...]
+    senior_keywords: tuple[Keyword, ...] = ()
+    technologies: tuple[Keyword, ...] = ()
+    graduation_year: int | None = None
+    weights: ScoringWeights
+
+
 class AppConfig(_Strict):
     """The complete, validated configuration."""
 
     filters: FilterConfig
+    scoring: ScoringConfig
     profile: Profile
     profile_path: Path
 
@@ -133,6 +157,7 @@ class _KeywordsFile(_Strict):
     software: tuple[Keyword, ...] = Field(min_length=1)
     senior: tuple[Keyword, ...] = ()
     software_description_min_matches: int = Field(default=2, ge=1)
+    software_ignore_phrases: tuple[Keyword, ...] = ()
     experience: _Experience = _Experience()
     requirement_markers: _Markers = _Markers()
     eligibility: tuple[EligibilityRule, ...] = ()
@@ -147,6 +172,10 @@ class _LocationsFile(_Strict):
     preferred: tuple[Keyword, ...] = ()
     aliases: dict[Keyword, Keyword] = {}
     remote: _Remote = _Remote()
+
+
+class _ScoringFile(_Strict):
+    weights: ScoringWeights
 
 
 class _ProfileFilters(_Strict):
@@ -207,6 +236,7 @@ def load_config(
 
     keywords = _load_file(config_dir / "keywords.yaml", _KeywordsFile)
     locations = _load_file(config_dir / "locations.yaml", _LocationsFile)
+    scoring_file = _load_file(config_dir / "scoring.yaml", _ScoringFile)
     personal = _load_file(profile_path, _ProfileFile)
     overrides = personal.filters
 
@@ -220,6 +250,7 @@ def load_config(
         ),
         senior_keywords=_unique(keywords.senior + overrides.extra_senior_keywords),
         software_description_min_matches=keywords.software_description_min_matches,
+        software_ignore_phrases=keywords.software_ignore_phrases,
         max_required_years=_first_set(
             overrides.max_required_years, keywords.experience.max_required_years
         ),
@@ -234,8 +265,19 @@ def load_config(
         preferred_markers=keywords.requirement_markers.preferred,
         eligibility_rules=keywords.eligibility,
     )
+    graduation = personal.profile.graduation
+    scoring = ScoringConfig(
+        junior_keywords=filters.junior_keywords,
+        senior_keywords=filters.senior_keywords,
+        technologies=personal.profile.technologies,
+        graduation_year=int(graduation[:4]) if graduation else None,
+        weights=scoring_file.weights,
+    )
     return AppConfig(
-        filters=filters, profile=personal.profile, profile_path=profile_path
+        filters=filters,
+        scoring=scoring,
+        profile=personal.profile,
+        profile_path=profile_path,
     )
 
 

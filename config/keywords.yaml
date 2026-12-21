@@ -64,6 +64,13 @@ software:
 
 software_description_min_matches: 2
 
+# Phrases that are skipped when looking for software keywords. In Norwegian
+# "utvikler" is also a verb: "en kommune som utvikler tjenester". Real
+# developer ads nearly always contain other software keywords as well.
+software_ignore_phrases:
+  - som utvikler
+  - vi utvikler
+
 # Signals that a job is for experienced people. In the TITLE they reject the
 # job (unless the title also has a junior signal). In the DESCRIPTION they
 # never reject a job that has a junior signal: "you will work with senior
