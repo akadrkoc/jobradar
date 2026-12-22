@@ -57,7 +57,7 @@ The owner builds it to **learn professional software engineering**.
 | 5 | YAML configuration and filtering | done |
 | 6 | Scoring | done |
 | 7 | Email notifications | done |
-| 8 | Complete pipeline and CLI | |
+| 8 | Complete pipeline and CLI | done |
 | 9 | Docker and GitHub Actions | |
 | 10 | Additional API sources (Jobbnorge, SmartRecruiters) | |
 | 11 | Documentation and portfolio polish | |

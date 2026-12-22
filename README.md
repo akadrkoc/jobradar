@@ -4,7 +4,7 @@ JobRadar is a command-line tool that collects junior and graduate software
 developer job postings in Norway from **official job APIs**, filters and
 scores them against configurable preferences, and sends a daily email digest.
 
-> Status: early development (Phase 7 of 11: email notifications).
+> Status: early development (Phase 8 of 11: complete pipeline).
 
 ## Planned features
 
@@ -68,11 +68,27 @@ experiments only. See [docs/nav-api.md](docs/nav-api.md).
 
 ## Usage
 
-Read recent changes from NAV Arbeidsplassen and print a summary
-(nothing is stored yet):
+```bash
+cp .env.example .env          # then add your NAV_TOKEN and SMTP settings
+
+# Fetch new jobs, store the relevant ones and email a digest
+uv run --env-file .env jobradar run
+
+# The same, but only preview the email (the jobs stay unsent)
+uv run --env-file .env jobradar run --dry-run
+
+uv run jobradar list          # stored open jobs, best score first
+uv run jobradar stats         # counts, last sync and last email
+```
+
+The first run looks 24 hours back (`--since-hours`); later runs continue where
+the previous one stopped. An unchanged job is never sent twice, and no email
+is sent when there is nothing new. Data is stored in `data/jobradar.db`
+(`--db` or `JOBRADAR_DB`).
+
+Inspect the NAV feed without storing anything:
 
 ```bash
-cp .env.example .env          # then add your NAV_TOKEN
 uv run --env-file .env jobradar fetch --since-hours 24
 
 # Development only: use NAV's rotating public token instead
@@ -119,6 +135,8 @@ src/jobradar/       application package
   filters.py        match / review / reject rules
   scoring.py        job ranking (0-100)
   models.py         JobPosting domain model (Pydantic)
+  pipeline.py       one complete run: sync, store, build and send the digest
+  logging_config.py structured logging (structlog)
   storage.py        SQLite storage, deduplication, notification history
   text.py           HTML-to-text helper
   sources/nav.py    NAV pam-stilling-feed client and normalizer
