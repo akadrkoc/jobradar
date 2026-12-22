@@ -19,14 +19,18 @@ from jobradar.config import (
     load_smtp_settings,
 )
 from jobradar.filters import Decision, FilterResult, JobFilter
+from jobradar.logging_config import configure_logging
 from jobradar.models import JobLocation, JobPosting, JobSource, JobStatus
 from jobradar.notifications.base import Digest, DigestJob, NotificationError
 from jobradar.notifications.email import (
     build_message,
+    format_place,
     render_html,
     render_text,
     send_message,
 )
+from jobradar.pipeline import RunResult
+from jobradar.pipeline import run as run_pipeline
 from jobradar.scoring import MAX_SCORE, score_job
 from jobradar.sources.nav import (
     FeedSyncResult,
@@ -38,9 +42,21 @@ from jobradar.sources.nav import (
     latest_by_entry,
     to_job_posting,
 )
+from jobradar.storage import DEFAULT_DB_PATH, Storage, StorageError
 
 OSLO_TZ = ZoneInfo("Europe/Oslo")
 EMAIL_PREVIEW_PATH = Path("data/email-preview.html")
+
+DatabaseOption = Annotated[
+    Path, typer.Option("--db", envvar="JOBRADAR_DB", help="SQLite database file.")
+]
+PublicTokenOption = Annotated[
+    bool,
+    typer.Option(
+        "--public-token",
+        help="Use NAV's public token (development experiments only).",
+    ),
+]
 
 app = typer.Typer(
     name="jobradar",
@@ -99,17 +115,11 @@ def fetch(
             help="Fetch full details for the listed ads (one request per ad).",
         ),
     ] = False,
-    public_token: Annotated[
-        bool,
-        typer.Option(
-            "--public-token",
-            help="Use NAV's public token (development experiments only).",
-        ),
-    ] = False,
+    public_token: PublicTokenOption = False,
 ) -> None:
     """Read recent changes from the NAV feed and print a summary.
 
-    Nothing is stored yet; storage arrives in a later phase.
+    For inspection only: nothing is stored or sent.
     """
     try:
         token = fetch_public_token() if public_token else get_required_env("NAV_TOKEN")
@@ -176,6 +186,137 @@ def _print_details(
         typer.echo(f"    Note:      {note.label} ({note.requirement})")
 
 
+@app.command()
+def run(
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Fetch and store jobs, but only preview the email. The jobs "
+            "stay unsent, so the next real run still includes them.",
+        ),
+    ] = False,
+    since_hours: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            max=24 * 14,
+            help="How far back the very first run looks. Later runs continue "
+            "where the previous one stopped.",
+        ),
+    ] = 24,
+    db: DatabaseOption = DEFAULT_DB_PATH,
+    public_token: PublicTokenOption = False,
+) -> None:
+    """Fetch new jobs, store the relevant ones and email a digest."""
+    configure_logging()
+    try:
+        # Check all settings first, before spending time on the network.
+        config = load_config()
+        smtp = None if dry_run else load_smtp_settings()
+        token = fetch_public_token() if public_token else get_required_env("NAV_TOKEN")
+
+        def send(digest: Digest) -> None:
+            assert smtp is not None
+            send_message(build_message(digest, smtp), smtp)
+
+        with Storage(db) as storage, make_nav_client(token) as nav:
+            result = run_pipeline(
+                nav,
+                storage,
+                config,
+                now=datetime.now(UTC),
+                today=datetime.now(OSLO_TZ).date(),
+                send=None if dry_run else send,
+                first_sync_period=timedelta(hours=since_hours),
+            )
+    except (ConfigError, NavApiError, NotificationError, StorageError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    if dry_run:
+        _preview(result.digest)
+    _print_run(result)
+
+
+def _print_run(result: RunResult) -> None:
+    sync = result.sync
+    typer.echo(f"Ads processed:  {sync.ads_processed}")
+    typer.echo(f"New jobs:       {sync.new}")
+    typer.echo(f"Updated jobs:   {sync.updated}")
+    typer.echo(f"Closed jobs:    {sync.deactivated}")
+    if sync.skipped:
+        typer.echo(f"Skipped ads:    {sync.skipped} (invalid data, see the log)")
+    if result.sent:
+        typer.echo(f"Digest sent with {len(result.digest.jobs)} job(s).")
+    elif not result.digest.jobs:
+        typer.echo("No new relevant jobs, so there is no email to send.")
+
+
+@app.command("list")
+def list_jobs(
+    limit: Annotated[int, typer.Option(min=1, help="Maximum number of jobs.")] = 20,
+    db: DatabaseOption = DEFAULT_DB_PATH,
+) -> None:
+    """List stored open jobs that fit your profile, best score first."""
+    today = datetime.now(OSLO_TZ).date()
+    try:
+        config = load_config()
+        with _open_existing(db) as storage:
+            jobs = [stored.job for stored in storage.active_jobs()]
+    except (ConfigError, StorageError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    job_filter = JobFilter(config.filters)
+    rows = []
+    for job in jobs:
+        decision = job_filter.evaluate(job, today=today).decision
+        if decision is not Decision.REJECT:
+            rows.append((score_job(job, config.scoring), decision, job))
+    rows.sort(key=lambda row: row[0], reverse=True)
+
+    if not rows:
+        typer.echo("No relevant jobs stored.")
+    for score, decision, job in rows[:limit]:
+        place = format_place(job.location) or "Unknown location"
+        typer.echo(f"{score:>3}  {decision:<6}  {job.title} | {job.company} | {place}")
+        typer.echo(f"             {job.url}")
+    if len(rows) > limit:
+        typer.echo(f"... and {len(rows) - limit} more (use --limit).")
+
+
+@app.command()
+def stats(db: DatabaseOption = DEFAULT_DB_PATH) -> None:
+    """Show what is stored and when JobRadar last ran."""
+    try:
+        with _open_existing(db) as storage:
+            counts = storage.count_jobs()
+            pending = len(storage.pending_notifications())
+            last_sync = storage.last_sync_at(JobSource.NAV)
+            last_sent = storage.last_notification_at()
+    except StorageError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"Open jobs:      {counts[JobStatus.ACTIVE]}")
+    typer.echo(f"Closed jobs:    {counts[JobStatus.INACTIVE]}")
+    typer.echo(f"Not sent yet:   {pending}")
+    typer.echo(f"Last sync:      {_local_time(last_sync)}")
+    typer.echo(f"Last email:     {_local_time(last_sent)}")
+
+
+def _open_existing(path: Path) -> Storage:
+    """Open the database, but do not create one just to read from it."""
+    if not path.exists():
+        raise StorageError(f"No database at {path}. Run 'jobradar run' first.")
+    return Storage(path)
+
+
+def _local_time(moment: datetime | None) -> str:
+    return f"{moment.astimezone(OSLO_TZ):%d.%m.%Y %H:%M}" if moment else "never"
+
+
 @app.command("test-email")
 def test_email(
     dry_run: Annotated[
@@ -188,10 +329,7 @@ def test_email(
     """Send a sample digest with made-up jobs to check the email settings."""
     digest = sample_digest(datetime.now(OSLO_TZ).date())
     if dry_run:
-        EMAIL_PREVIEW_PATH.parent.mkdir(parents=True, exist_ok=True)
-        EMAIL_PREVIEW_PATH.write_text(render_html(digest), encoding="utf-8")
-        typer.echo(render_text(digest))
-        typer.echo(f"Dry run: nothing was sent. HTML saved to {EMAIL_PREVIEW_PATH}")
+        _preview(digest)
         return
     try:
         settings = load_smtp_settings()
@@ -200,6 +338,13 @@ def test_email(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo("Test email sent. Check your inbox (and the spam folder).")
+
+
+def _preview(digest: Digest) -> None:
+    EMAIL_PREVIEW_PATH.parent.mkdir(parents=True, exist_ok=True)
+    EMAIL_PREVIEW_PATH.write_text(render_html(digest), encoding="utf-8")
+    typer.echo(render_text(digest))
+    typer.echo(f"Dry run: nothing was sent. HTML saved to {EMAIL_PREVIEW_PATH}")
 
 
 def sample_digest(day: date) -> Digest:

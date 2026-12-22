@@ -3,8 +3,8 @@
 ## Data flow
 
 ```text
-NAV API ──► sources/nav.py ──► JobPosting ──► filters.py ──► scoring ──► storage ──► email
-            (client + adapter)  (models.py)   (+ config)    (Phase 6)  (SQLite)   (Phase 7)
+NAV API ──► sources/nav.py ──► JobPosting ──► filters.py ──► storage ──► scoring ──► email
+            (client + adapter)  (models.py)   (+ config)    (SQLite)    (0-100)     (SMTP)
 ```
 
 - **Sources** speak their API's language and convert to `JobPosting`
@@ -12,6 +12,27 @@ NAV API ──► sources/nav.py ──► JobPosting ──► filters.py ─�
 - **`JobPosting`** is an immutable Pydantic model, the shared language of the
   application.
 - **Storage** remembers what was seen and sent, so every run is idempotent.
+
+## One run (`pipeline.py`)
+
+1. **Read** the feed from the saved position and fetch the details of every
+   changed active ad. If NAV fails, the run stops and nothing is written.
+2. **Save** relevant jobs, closed jobs and the new feed position in one
+   transaction.
+3. **Build** the digest from jobs that were not sent before. They are filtered
+   again, because deadlines pass and the configuration may change.
+4. **Send**, and only then record the jobs as sent.
+
+If the process dies between sending and recording, the same jobs are sent
+again (at-least-once delivery): a repeated job is better than a missed one.
+
+Only relevant ads are stored. After changing keywords or locations, ads that
+were rejected earlier are therefore not reconsidered until NAV changes them.
+A malformed ad is skipped and logged; it does not stop the run.
+
+The last feed page keeps growing and is read again on the next run. Items
+older than `newest_item_at` in the sync state are skipped, which relies on the
+feed being in time order (checked on 6700 live items).
 
 ## Configuration and filtering
 

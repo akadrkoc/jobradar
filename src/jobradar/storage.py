@@ -365,6 +365,14 @@ class Storage:
         ).fetchone()
         return None if row is None else _to_stored_job(row)
 
+    def active_jobs(self) -> list[StoredJob]:
+        """All stored jobs that are still open, oldest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM jobs WHERE status = ? ORDER BY first_seen_at, id",
+            (JobStatus.ACTIVE.value,),
+        ).fetchall()
+        return [_to_stored_job(row) for row in rows]
+
     def count_jobs(self) -> dict[JobStatus, int]:
         """Number of stored jobs per status."""
         counts = dict.fromkeys(JobStatus, 0)
@@ -421,7 +429,19 @@ class Storage:
                 [(stored.id, stored.content_hash, channel, sent) for stored in jobs],
             )
 
+    def last_notification_at(self) -> datetime | None:
+        """When a job was last sent, or ``None`` if none ever was."""
+        value = self._conn.execute("SELECT MAX(sent_at) FROM notifications").fetchone()
+        return None if value[0] is None else _from_db_time(value[0])
+
     # ---- sync state -------------------------------------------------------
+
+    def last_sync_at(self, source: str) -> datetime | None:
+        """When ``source`` was last synchronized, or ``None`` if never."""
+        row = self._conn.execute(
+            "SELECT updated_at FROM sync_state WHERE source = ?", (source,)
+        ).fetchone()
+        return None if row is None else _from_db_time(row["updated_at"])
 
     def load_sync_state(self, source: str) -> dict[str, Any] | None:
         """Return the saved sync state for ``source`` (e.g. a NAV feed cursor)."""

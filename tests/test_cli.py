@@ -264,3 +264,108 @@ def test_test_email_reports_delivery_failure(
     assert result.exit_code == 1
     assert "Could not send email." in result.output
     assert "Test email sent" not in result.output
+
+
+# --------------------------------------------------------------------------
+# run, list and stats
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ready(
+    sent: list[object], monkeypatch: pytest.MonkeyPatch, load_fixture
+) -> list[object]:
+    """A complete environment: config, token, SMTP settings and a fake NAV."""
+    job = load_fixture("nav_job.json")
+    job["ad_content"]["applicationDue"] = "Snarest"  # never expires
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/v1/feed":
+            return httpx.Response(200, json=load_fixture("nav_feed.json"))
+        if path == FEED_PAGE_2:
+            return httpx.Response(200, json=load_fixture("nav_feed_last.json"))
+        if path.endswith(job["uuid"]):
+            return httpx.Response(200, json=job)
+        return httpx.Response(404)
+
+    monkeypatch.setenv("NAV_TOKEN", "cli-test-token")
+    monkeypatch.setenv("JOBRADAR_CONFIG_DIR", str(REPO_CONFIG))
+    monkeypatch.setenv("JOBRADAR_PROFILE", str(REPO_CONFIG / "profile.example.yaml"))
+    monkeypatch.delenv("JOBRADAR_DB", raising=False)
+    monkeypatch.setattr(
+        cli,
+        "make_nav_client",
+        lambda token: NavClient(token, transport=httpx.MockTransport(handler)),
+    )
+    return sent
+
+
+def test_run_sends_once_then_list_and_stats_show_the_job(ready: list[object]) -> None:
+    first = runner.invoke(app, ["run"])
+    second = runner.invoke(app, ["run"])
+    listing = runner.invoke(app, ["list"])
+    statistics = runner.invoke(app, ["stats"])
+
+    assert first.exit_code == 0, first.output
+    assert "Digest sent with 1 job(s)." in first.output
+    assert "cli-test-token" not in first.output
+    assert "no email to send" in second.output
+    assert len(ready) == 1
+    assert "56  match" in listing.output
+    assert "Junior systemutvikler | Eksempel Teknologi AS | Oslo" in listing.output
+    assert "Open jobs:      1" in statistics.output
+    assert "Not sent yet:   0" in statistics.output
+    assert "never" not in statistics.output
+
+
+def test_run_dry_run_needs_no_smtp_settings_and_sends_nothing(
+    ready: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SMTP_HOST")
+
+    result = runner.invoke(app, ["run", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert ready == []
+    assert "Junior systemutvikler" in result.output
+    assert "Not sent yet:   1" in runner.invoke(app, ["stats"]).output
+
+
+@pytest.mark.parametrize("name", ["NAV_TOKEN", "SMTP_PASSWORD"])
+def test_run_checks_settings_before_doing_anything(
+    ready: list[object], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    monkeypatch.delenv(name)
+
+    result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 1
+    assert f"{name} is not set" in result.output
+    assert not (tmp_path / "data/jobradar.db").exists()
+
+
+def test_run_reports_failed_delivery_and_keeps_the_job(
+    ready: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(message: object, settings: object) -> None:
+        raise NotificationError("Could not send email.")
+
+    monkeypatch.setattr(cli, "send_message", fail)
+
+    result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 1
+    assert "Could not send email." in result.output
+    assert "Not sent yet:   1" in runner.invoke(app, ["stats"]).output
+
+
+@pytest.mark.parametrize("command", ["list", "stats"])
+def test_reading_without_a_database_explains_what_to_do(
+    ready: list[object], tmp_path: Path, command: str
+) -> None:
+    result = runner.invoke(app, [command])
+
+    assert result.exit_code == 1
+    assert "Run 'jobradar run' first" in result.output
+    assert not (tmp_path / "data").exists()
