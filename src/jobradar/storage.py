@@ -9,6 +9,10 @@ Design rules:
 - A notification row stores the content hash that was sent. A job is pending
   again only if its content changed afterwards, so an unchanged job is never
   sent twice, while an updated one is not silently ignored.
+- A closed (inactive) job keeps only what is needed to recognise it again:
+  its description, the free text where contact people can appear, is erased
+  at once. NAV's terms require closed ads to be removed straight away and
+  personal data to be kept no longer than needed.
 - Write methods run inside a transaction. Callers can group several writes
   (e.g. all jobs of a run plus the new sync cursor) with :meth:`transaction`,
   so a crash never leaves half of a run saved.
@@ -86,6 +90,11 @@ _MIGRATIONS: tuple[str, ...] = (
         state      TEXT NOT NULL,
         updated_at TEXT NOT NULL
     );
+    """,
+    # 2: closed jobs no longer keep their description.
+    """
+    UPDATE jobs SET data = json_set(data, '$.description', '')
+    WHERE status = 'inactive';
     """,
 )
 
@@ -255,7 +264,7 @@ class Storage:
         seen = _to_db_time(seen_at)
         new_url_hash = url_hash(job.url)
         new_content_hash = content_hash(job)
-        data = job.model_dump_json()
+        data = _data_to_store(job)
 
         with self.transaction():
             row = self._conn.execute(
@@ -321,13 +330,17 @@ class Storage:
     ) -> bool:
         """Mark a known job as inactive (e.g. NAV reported it as INACTIVE).
 
+        The description is erased; the hashes stay, so an unchanged job that
+        opens again is still recognised as already sent.
+
         Returns:
             ``True`` if an active job was changed, ``False`` if the job is
             unknown or already inactive.
         """
         with self.transaction():
             cursor = self._conn.execute(
-                "UPDATE jobs SET status = ?, last_seen_at = MAX(last_seen_at, ?) "
+                "UPDATE jobs SET status = ?, last_seen_at = MAX(last_seen_at, ?), "
+                "data = json_set(data, '$.description', '') "
                 "WHERE source = ? AND external_id = ? AND status = ?",
                 (
                     JobStatus.INACTIVE.value,
@@ -492,6 +505,13 @@ class Storage:
             self._conn.executescript(
                 f"BEGIN;\n{script}\nPRAGMA user_version = {number};\nCOMMIT;"
             )
+
+
+def _data_to_store(job: JobPosting) -> str:
+    """The JSON to save for ``job``: a closed job loses its description."""
+    if not job.is_active:
+        job = job.model_copy(update={"description": ""})
+    return job.model_dump_json()
 
 
 def _to_db_time(moment: datetime) -> str:

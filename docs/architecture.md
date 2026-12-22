@@ -102,6 +102,15 @@ All writes run in transactions (`Storage.transaction()`, nested calls join the
 outer one). A run saves its jobs and the new sync cursor in one transaction,
 so a crash either saves the whole run or nothing, and re-running is safe.
 
+### Closed jobs and personal data
+
+NAV's terms require closed ads to be removed straight away and personal data
+in ads to be kept no longer than needed. When a job closes, its description
+(the free text where contact people can appear) is erased at once; schema
+migration 2 did the same for databases created earlier. What stays is what
+recognises the job again: identity, title, company, URL and hashes, so a job
+that reopens unchanged is not sent twice.
+
 ### Cleaning up
 
 `delete_inactive_older_than(cutoff)` removes inactive jobs last seen before
@@ -114,6 +123,19 @@ so a crash either saves the whole run or nothing, and re-running is safe.
 The schema version lives in `PRAGMA user_version`. Migrations are appended to
 `_MIGRATIONS` in `storage.py` and applied automatically on start-up; a
 database from a newer version is refused.
+
+## Running on GitHub Actions
+
+- `ci.yml`: on every push to `main` and every pull request, runs Ruff, the
+  tests and a Docker build. It only has read access.
+- `daily.yml`: on a schedule and by hand. Restores the newest database copy
+  from the Actions cache, writes `profile.local.yaml` from a secret, runs
+  `jobradar run` with credentials from secrets, saves the database under a
+  new key and deletes the older copies (`actions: write`). The database is
+  saved even if the email failed: the unsent jobs are retried next time. A
+  `concurrency` group prevents two runs from starting from the same copy.
+- Logs of a public repository are public. A dry run only shows summary lines,
+  never the digest; GitHub masks secret values in logs.
 
 ## Scoring
 

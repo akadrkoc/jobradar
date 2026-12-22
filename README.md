@@ -1,10 +1,12 @@
 # JobRadar
 
+[![CI](https://github.com/akadrkoc/jobradar/actions/workflows/ci.yml/badge.svg)](https://github.com/akadrkoc/jobradar/actions/workflows/ci.yml)
+
 JobRadar is a command-line tool that collects junior and graduate software
 developer job postings in Norway from **official job APIs**, filters and
 scores them against configurable preferences, and sends a daily email digest.
 
-> Status: early development (Phase 8 of 11: complete pipeline).
+> Status: early development (Phase 9 of 11: Docker and GitHub Actions).
 
 ## Planned features
 
@@ -115,6 +117,49 @@ See [docs/nav-api.md](docs/nav-api.md) for how the NAV feed behaves and
 [docs/architecture.md](docs/architecture.md) for the data flow and database
 design.
 
+## Run it every day on GitHub Actions
+
+The `Daily digest` workflow runs `jobradar run` every morning (05:00 UTC) and
+emails you the new jobs, even when your computer is off.
+
+1. Fork or push the repository to your own GitHub account.
+2. Add your settings as repository secrets (*Settings → Secrets and
+   variables → Actions*), or with the [GitHub CLI](https://cli.github.com/)
+   from the project folder:
+
+   ```bash
+   gh secret set -f .env                                       # NAV_TOKEN, SMTP_*, EMAIL_*
+   gh secret set JOBRADAR_PROFILE_YAML < config/profile.local.yaml  # optional
+   ```
+
+   Without `JOBRADAR_PROFILE_YAML` the example profile is used.
+3. Start it once by hand: *Actions → Daily digest → Run workflow*. Tick
+   *Dry run* to try it without sending email.
+
+The database is kept between runs in the GitHub Actions cache, which cannot be
+downloaded from outside the repository's workflows. Only the newest copy is
+kept. GitHub removes a cache that is unused for 7 days; the next run then
+starts again from the last 24 hours, so a few jobs may be sent a second time,
+but none are lost.
+
+GitHub pauses scheduled workflows in a public repository after 60 days
+without activity and sends an email; re-enable it on the *Actions* page.
+
+Use either the workflow or local `jobradar run` for your daily digest: they
+keep separate databases, so using both sends some jobs twice.
+
+## Docker
+
+```bash
+docker build -t jobradar .
+docker run --rm --env-file .env -v "$PWD/data:/app/data" \
+  -v "$PWD/config/profile.local.yaml:/app/config/profile.local.yaml:ro" \
+  jobradar run --dry-run
+```
+
+The image contains no secrets or personal settings: they are passed in at run
+time. The database lives in the mounted `data/` folder.
+
 ## Development
 
 ```bash
@@ -129,6 +174,8 @@ Copy `.env.example` to `.env` for local credentials. The `.env` file and
 ## Project structure
 
 ```text
+.github/workflows/  CI (lint, tests, Docker build) and the daily run
+Dockerfile          container image (non-root, no secrets inside)
 src/jobradar/       application package
   cli.py            Typer command-line interface
   config.py         environment variables and YAML configuration
