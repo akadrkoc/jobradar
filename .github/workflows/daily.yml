@@ -1,0 +1,99 @@
+# Runs JobRadar once a day and emails the digest.
+#
+# The SQLite database is kept between runs in the GitHub Actions cache. The
+# cache cannot be downloaded from outside the repository's workflows, and
+# only the newest copy is kept, so closed ads really disappear (NAV's terms).
+name: Daily digest
+
+on:
+  schedule:
+    # Cron uses UTC: 06:00 in Norway in winter, 07:00 in summer. GitHub may
+    # start scheduled runs some minutes late.
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: store jobs but send no email"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # to delete the previous database copy from the cache
+
+# Two runs at once would both start from the same database copy.
+concurrency:
+  group: daily-digest
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DB_PATH: data/jobradar.db
+      CACHE_PREFIX: jobradar-db-
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.21"
+          enable-cache: true
+
+      - name: Restore the database
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.DB_PATH }}
+          # Each run saves a new key; the newest one with the prefix is used.
+          key: ${{ env.CACHE_PREFIX }}${{ github.run_id }}
+          restore-keys: ${{ env.CACHE_PREFIX }}
+
+      - name: Write the personal profile
+        env:
+          PROFILE: ${{ secrets.JOBRADAR_PROFILE_YAML }}
+        run: |
+          if [ -n "$PROFILE" ]; then
+            printf '%s\n' "$PROFILE" > config/profile.local.yaml
+          else
+            echo "No JOBRADAR_PROFILE_YAML secret: using profile.example.yaml"
+          fi
+
+      - name: Run JobRadar
+        env:
+          NAV_TOKEN: ${{ secrets.NAV_TOKEN }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        # The log of a public repository is public: a dry run prints the
+        # whole digest, so only its summary lines are shown.
+        shell: bash
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            uv run --locked jobradar run --dry-run |
+              grep -E '^(Ads processed|New jobs|Updated jobs|Closed jobs|Skipped|No new)'
+          else
+            uv run --locked jobradar run
+          fi
+
+      # Saved even when the email failed: the jobs and the feed position are
+      # already stored, and the unsent jobs are retried on the next run.
+      - name: Save the database
+        if: ${{ !cancelled() && hashFiles(env.DB_PATH) != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.DB_PATH }}
+          key: ${{ env.CACHE_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Delete older database copies
+        if: ${{ !cancelled() && hashFiles(env.DB_PATH) != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_KEY: ${{ env.CACHE_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          gh cache list --key "$CACHE_PREFIX" --limit 100 --json key --jq '.[].key' |
+            grep -vxF "$NEW_KEY" |
+            while read -r key; do gh cache delete "$key"; done

@@ -11,6 +11,7 @@ import pytest
 
 from jobradar.models import JobLocation, JobPosting, JobSource, JobStatus
 from jobradar.storage import (
+    _MIGRATIONS,
     Storage,
     StorageError,
     UpsertResult,
@@ -255,6 +256,32 @@ def test_reactivated_job_is_an_update(db: Storage) -> None:
     assert [s.job.external_id for s in db.pending_notifications()] == ["job-1"]
 
 
+def test_closed_job_keeps_no_description(db: Storage) -> None:
+    db.upsert_job(make_job(), seen_at=T0)
+    db.upsert_job(make_job("job-2", status=JobStatus.INACTIVE), seen_at=T0)
+
+    db.mark_inactive("nav", "job-1", seen_at=T1)
+
+    for external_id in ("job-1", "job-2"):
+        stored = db.get_job("nav", external_id)
+        assert stored is not None
+        assert stored.job.description == ""
+        assert stored.job.title == "Junior utvikler"
+
+
+def test_sent_job_that_opens_again_unchanged_is_not_sent_twice(db: Storage) -> None:
+    db.upsert_job(make_job(), seen_at=T0)
+    db.record_notifications(db.pending_notifications(), sent_at=T0)
+    db.mark_inactive("nav", "job-1", seen_at=T1)
+
+    db.upsert_job(make_job(), seen_at=T2)
+
+    assert db.pending_notifications() == []
+    stored = db.get_job("nav", "job-1")
+    assert stored is not None
+    assert stored.job.description == "Vi søker en nyutdannet utvikler."
+
+
 # --------------------------------------------------------------------------
 # Cleaning up old inactive jobs
 # --------------------------------------------------------------------------
@@ -493,8 +520,35 @@ def test_data_survives_reopening_the_file(tmp_path: Path) -> None:
         first.upsert_job(make_job(), seen_at=T0)
 
     with Storage(path) as second:
-        assert second.schema_version == 1
+        assert second.schema_version == 2
         assert second.upsert_job(make_job(), seen_at=T1) is UpsertResult.UNCHANGED
+
+
+def test_upgrade_erases_descriptions_of_closed_jobs(tmp_path: Path) -> None:
+    path = tmp_path / "v1.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(_MIGRATIONS[0] + "PRAGMA user_version = 1;")
+    for external_id, status in (("open", "active"), ("closed", "inactive")):
+        conn.execute(
+            "INSERT INTO jobs (source, external_id, url_hash, content_hash, status, "
+            "data, first_seen_at, last_seen_at, content_changed_at) "
+            "VALUES ('nav', ?, ?, 'hash', ?, ?, ?, ?, ?)",
+            (
+                external_id,
+                external_id,
+                status,
+                make_job(external_id).model_dump_json(),
+                *[T0.isoformat()] * 3,
+            ),
+        )
+    conn.commit()
+    conn.close()
+
+    with Storage(path) as db:
+        jobs = [db.get_job("nav", external_id) for external_id in ("open", "closed")]
+    descriptions = {s.job.external_id: s.job.description for s in jobs if s}
+
+    assert descriptions == {"open": "Vi søker en nyutdannet utvikler.", "closed": ""}
 
 
 def test_database_from_a_newer_version_is_refused(tmp_path: Path) -> None:

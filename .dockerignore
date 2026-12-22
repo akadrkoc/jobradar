@@ -1,0 +1,15 @@
+# Only the files listed in the Dockerfile are needed. Above all, secrets,
+# personal settings and the database must never enter the image.
+.env
+.env.*
+config/profile.local.yaml
+data/
+.git/
+.github/
+.venv/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+tests/
+docs/
+*.db
