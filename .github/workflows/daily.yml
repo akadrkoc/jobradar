@@ -7,9 +7,9 @@ name: Daily digest
 
 on:
   schedule:
-    # Cron uses UTC: 06:00 in Norway in winter, 07:00 in summer. GitHub may
-    # start scheduled runs some minutes late.
-    - cron: "0 5 * * *"
+    # Cron uses UTC: 05:37 in Norway in winter, 06:37 in summer. Not on the
+    # full hour: GitHub is busiest then and may delay or drop scheduled runs.
+    - cron: "37 4 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
