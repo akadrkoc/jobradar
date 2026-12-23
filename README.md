@@ -119,7 +119,7 @@ design.
 
 ## Run it every day on GitHub Actions
 
-The `Daily digest` workflow runs `jobradar run` every morning (05:00 UTC) and
+The `Daily digest` workflow runs `jobradar run` every morning (04:37 UTC) and
 emails you the new jobs, even when your computer is off.
 
 1. Fork or push the repository to your own GitHub account.
