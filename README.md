@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/akadrkoc/jobradar/actions/workflows/ci.yml/badge.svg)](https://github.com/akadrkoc/jobradar/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **A daily email with the new junior developer jobs in Norway that fit you.**
 
@@ -174,6 +175,7 @@ settings; they are passed in at run time.
 |--------|--------|
 | [NAV Arbeidsplassen](https://navikt.github.io/pam-stilling-feed/) (`pam-stilling-feed`) | Used, with a personal token from NAV |
 | Jobbnorge | Not used yet: it has a public API, but no published terms. Permission has been requested. |
+| FINN.no | Not used and never scraped. Permission for official access has been requested. |
 | SmartRecruiters | Not used: its Posting API is meant for each company's own career site and can only be searched one company at a time. |
 
 How JobRadar follows [NAV's terms](https://arbeidsplassen.nav.no/vilkar-api):
@@ -237,3 +239,8 @@ tests/              pytest suite and sample API responses
 config/             YAML configuration
 docs/               architecture and NAV API notes
 ```
+
+## License
+
+[MIT](LICENSE). The job ads belong to their publishers; NAV's
+[terms of use](https://arbeidsplassen.nav.no/vilkar-api) apply to the data.
