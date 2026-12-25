@@ -7,6 +7,17 @@ The documentation does not cover every detail, so the behaviour below was
 verified against the live API with the public development token in
 December 2026. Where it differs from the docs, the observed behaviour wins.
 
+## Tokens
+
+- **Personal token** (for regular use): ask NAV by email at
+  nav.team.arbeidsplassen@nav.no, as described in the
+  [API documentation](https://navikt.github.io/pam-stilling-feed/). NAV sends
+  it through a one-time link that expires after 7 days; the token we received
+  had no expiry date when we checked. Put it in `.env` as `NAV_TOKEN` (and
+  in GitHub Secrets).
+- **Public token**: rotates and is meant for experiments only. JobRadar
+  fetches it when a command gets `--public-token`.
+
 ## Endpoints
 
 | Method | Path | Notes |

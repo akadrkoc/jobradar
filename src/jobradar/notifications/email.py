@@ -9,7 +9,7 @@ import smtplib
 import ssl
 from datetime import UTC, date, datetime
 from email.message import EmailMessage
-from email.utils import format_datetime, make_msgid, parseaddr
+from email.utils import format_datetime, formataddr, make_msgid, parseaddr
 from html import escape
 
 from jobradar.config import SmtpSettings
@@ -142,11 +142,15 @@ def _count(number: int, singular: str, plural: str) -> str:
 # --------------------------------------------------------------------------
 
 
+SENDER_NAME = "JobRadar"
+
+
 def build_message(digest: Digest, settings: SmtpSettings) -> EmailMessage:
     """Create a message with a plain-text part and an HTML alternative."""
     message = EmailMessage()
     message["Subject"] = render_subject(digest)
-    message["From"] = settings.sender
+    # The display name makes the digest easy to spot in the inbox.
+    message["From"] = formataddr((SENDER_NAME, settings.sender))
     message["To"] = ", ".join(settings.recipients)
     message["Date"] = format_datetime(datetime.now(UTC))
     # Without a domain, make_msgid() would reveal this computer's hostname.

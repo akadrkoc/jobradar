@@ -59,8 +59,8 @@ The owner builds it to **learn professional software engineering**.
 | 7 | Email notifications | done |
 | 8 | Complete pipeline and CLI | done |
 | 9 | Docker and GitHub Actions | done |
-| 10 | Additional API sources (Jobbnorge, SmartRecruiters) | |
-| 11 | Documentation and portfolio polish | |
+| 10 | Additional API sources (Jobbnorge, SmartRecruiters) | waiting: Jobbnorge permission requested; SmartRecruiters not used (see README) |
+| 11 | Documentation and portfolio polish | done |
 
 ## Tech stack
 
