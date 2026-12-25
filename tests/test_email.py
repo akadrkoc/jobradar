@@ -162,7 +162,7 @@ def test_format_place(place: str, expected: str) -> None:
 def test_message_has_headers_and_both_versions() -> None:
     message = email.build_message(make_digest(make_item()), make_settings())
 
-    assert message["From"] == "radar@example.com"
+    assert message["From"] == "JobRadar <radar@example.com>"
     assert message["To"] == "me@example.com, you@example.com"
     assert message["Message-ID"].endswith("@example.com>")
     types = [part.get_content_type() for part in message.iter_parts()]
@@ -287,3 +287,18 @@ def test_refused_recipient_is_a_failure(server: FakeServer) -> None:
 
     with pytest.raises(NotificationError, match="refused 1"):
         send()
+
+
+def test_envelope_sender_is_the_bare_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The real smtplib reads the envelope addresses from the headers; the
+    # display name must not end up in the SMTP "MAIL FROM" command.
+    envelope: list[object] = []
+    connection = smtplib.SMTP()  # no host given, so nothing is connected
+    monkeypatch.setattr(connection, "ehlo_or_helo_if_needed", lambda: None)
+    monkeypatch.setattr(
+        connection, "sendmail", lambda *args, **kwargs: envelope.extend(args[:2])
+    )
+
+    connection.send_message(email.build_message(make_digest(), make_settings()))
+
+    assert envelope[0] == "radar@example.com"
