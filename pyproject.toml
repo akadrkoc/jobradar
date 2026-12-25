@@ -3,6 +3,8 @@ name = "jobradar"
 version = "0.1.0"
 description = "A CLI tool that collects junior developer job postings in Norway from official APIs and sends a daily email digest."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "httpx>=0.29.0",
